@@ -1,0 +1,12 @@
+control,valor
+filas_bronze,3183
+filas_con_fecha_que_no_es_dia_1 (descartadas),64
+filas_duplicadas_banco_mes (descartadas),64
+filas_silver,3055
+bancos,67
+meses,49
+fecha_min,2022-03-01
+fecha_max,2026-03-01
+bancos_que_emiten_tarjetas_alguna_vez,42
+celdas_vacias_en_columnas_de_tarjeta,16
+ticket_POS_nacional_ultimos_12m_INR,2935.0

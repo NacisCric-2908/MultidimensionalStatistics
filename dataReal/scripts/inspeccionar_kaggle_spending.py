@@ -1,6 +1,6 @@
 """Inspección: 'Credit Card Spending Habits in India' (Kaggle, thedevastator), ~26 000 transacciones de 2013-2015.
 
-Archivo: _descartados/kaggle_credit_card_spending_india/credit_card_india.csv
+Archivo: bronze/_descartados/kaggle_credit_card_spending_india/credit_card_india.csv
 Copia descargada de: https://github.com/gu12934/LHL_Final_Capstone_Project (data/credit_card_india.csv)
 Original: https://www.kaggle.com/datasets/thedevastator/analyzing-credit-card-spending-habits-in-india
 
@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pandas as pd
 
-F = Path(__file__).resolve().parent.parent / "_descartados" / "kaggle_credit_card_spending_india" / "credit_card_india.csv"
+F = Path(__file__).resolve().parent.parent / "bronze" / "_descartados" / "kaggle_credit_card_spending_india" / "credit_card_india.csv"
 pd.set_option("display.width", 160, "display.float_format", "{:,.1f}".format)
 
 df = pd.read_csv(F)

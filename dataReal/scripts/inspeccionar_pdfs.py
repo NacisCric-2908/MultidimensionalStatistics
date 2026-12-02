@@ -2,12 +2,12 @@
 ligadas a las variables del sintético, mostrando página y fragmento.
 
 PDFs incluidos:
-  sbi_card_investor_presentations/   SBI Card (2.º emisor de India): gasto por tarjeta, saldo por tarjeta,
+  bronze/sbi_card_investor_presentations/   SBI Card (2.º emisor de India): gasto por tarjeta, saldo por tarjeta,
                                      mezcla online, mezcla de gasto, EMI/revolving, morosidad.
-  crif_highmark_reports/             CRIF High Mark (buró de crédito): edad, sexo y nuevos tarjetahabientes,
+  bronze/crif_highmark_reports/             CRIF High Mark (buró de crédito): edad, sexo y nuevos tarjetahabientes,
                                      morosidad de tarjetas.
-  worldline_digital_payments/        Worldline India: ticket promedio, gasto por categoría (MCC).
-  mospi_plfs_2023_24/                PLFS (MoSPI): ingreso mensual por tipo de empleo, ocupación.
+  bronze/worldline_digital_payments/        Worldline India: ticket promedio, gasto por categoría (MCC).
+  bronze/mospi_plfs_2023_24/                PLFS (MoSPI): ingreso mensual por tipo de empleo, ocupación.
 
 Uso (desde la raíz del repo):
   .venv/bin/python -I dataReal/scripts/inspeccionar_pdfs.py                 # todos los PDFs
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-BASE = Path(__file__).resolve().parent.parent
+BASE = Path(__file__).resolve().parent.parent / "bronze"
 CARPETAS = ["sbi_card_investor_presentations", "crif_highmark_reports", "worldline_digital_payments",
             "mospi_plfs_2023_24"]
 CLAVES = sys.argv[1:] or [

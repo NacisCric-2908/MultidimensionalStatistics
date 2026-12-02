@@ -1,0 +1,294 @@
+<!doctype html><html lang="es"><head><meta charset="utf-8">
+<title>Más rico, más seguro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>@page { size: 1920px 1080px; margin: 0; }
+:root {
+  --ink: #18263A; --muted: #6B7585; --line: #E2E5EA; --claro: #F5F7FA; --oscuro: #17324D;
+  --azul: #2E6FA8; --naranja: #E8833A; --gris: #C3CAD4;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: "Inter", "Noto Sans", "Liberation Sans", sans-serif; color: var(--ink);
+       -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; background: var(--claro);
+         padding: 90px 120px 0; page-break-after: always; break-after: page; display: flex; flex-direction: column; }
+.slide.oscura { background: var(--oscuro); color: #fff; }
+b { font-weight: 700; }
+.azul { color: var(--azul); } .naranja { color: var(--naranja); }
+.oscura .azul { color: #7FB2E0; }
+
+.tag { font-size: 18px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #9AA3B2; }
+.oscura .tag { color: #8EA3BD; }
+h1 { font-size: 58px; font-weight: 700; line-height: 1.15; margin: 18px 0 70px; max-width: 1500px; letter-spacing: -.01em; }
+.cuerpo { flex: 1; display: flex; flex-direction: column; }
+.pag { position: absolute; right: 120px; bottom: 40px; font-size: 16px; color: #9AA3B2; }
+
+.fila { display: flex; gap: 110px; align-items: flex-start; }
+.fila.centro { align-items: center; }
+.col { flex: 1; min-width: 0; }
+.col.ancha { flex: 1.3; }
+.ct { font-size: 20px; font-weight: 700; color: var(--muted); margin-bottom: 22px; }
+.oscura .ct { color: #A9B8CB; }
+.ct.azul { color: var(--azul); } .ct.naranja { color: var(--naranja); }
+.dato b { display: block; font-size: 150px; line-height: 1; font-weight: 800; letter-spacing: -.03em; }
+.dato span { display: block; font-size: 28px; line-height: 1.4; margin-top: 14px; max-width: 620px; color: #4A5568; }
+.oscura .dato span { color: #D4DCE6; }
+.dato + .dato { margin-top: 50px; }
+.nota { font-size: 22px; line-height: 1.5; color: var(--muted); margin-top: 34px; max-width: 680px; }
+.pie { font-size: 19px; line-height: 1.45; color: var(--muted); margin-top: 18px; }
+.oscura .pie { color: #A9B8CB; }
+.frase { font-size: 28px; line-height: 1.45; margin-top: 46px; max-width: 1200px; }
+.frase.centrada { text-align: center; margin: 60px auto 0; max-width: 1300px; color: #4A5568; }
+.texto { font-size: 30px; line-height: 1.45; margin-bottom: 44px; }
+
+/* 1 · Portada */
+.portada { display: flex; flex-direction: row; padding: 0; }
+.portada .izq { flex: 1.25; padding: 110px 80px 0 120px; display: flex; flex-direction: column; }
+.portada .der { flex: 0.9; display: flex; flex-direction: column; justify-content: center; padding: 0 120px 40px 0; }
+.marca { font-size: 18px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: #8EC5A8; color: #8EB8E0; }
+.gigante { font-size: 104px; line-height: 1.04; margin: 26px 0 30px; }
+.sub { font-size: 30px; line-height: 1.4; color: #C9D4E2; max-width: 900px; }
+.items { margin-top: 60px; display: flex; flex-direction: column; gap: 26px; }
+.items > div { display: flex; gap: 22px; align-items: flex-start; }
+.ico { width: 44px; height: 44px; flex: none; fill: none; stroke: var(--naranja); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; margin-top: 2px; }
+.items b { display: block; font-size: 22px; }
+.items span { display: block; font-size: 22px; color: #C9D4E2; line-height: 1.4; }
+.equipo { margin-top: auto; margin-bottom: 60px; font-size: 18px; color: #8EA3BD; }
+.barritas { display: flex; align-items: flex-end; gap: 9px; height: 320px; }
+.barritas i { flex: 1; border-radius: 4px 4px 0 0; }
+.leyenda { display: flex; gap: 26px; margin-top: 20px; font-size: 18px; color: #C9D4E2; }
+.leyenda i { display: inline-block; width: 16px; height: 16px; border-radius: 3px; margin-right: 8px; vertical-align: -2px; }
+
+/* 2 */
+.waffle26 { display: grid; grid-template-columns: repeat(7, 86px); gap: 14px; }
+.waffle26 i { height: 86px; border-radius: 10px; background: var(--azul); }
+.waffle26 i.fuera { background: transparent; border: 4px dashed var(--naranja); }
+
+/* 3 */
+.waffle100 { width: 620px; }
+.waffle100 { display: grid; grid-template-columns: repeat(10, 1fr); gap: 9px; }
+.waffle100 i { aspect-ratio: 1; border-radius: 6px; background: #CFD6E0; }
+.waffle100 i.raro { background: var(--naranja); }
+.waffle100 .pie { grid-column: 1 / -1; }
+.casos { margin-top: 44px; font-size: 23px; }
+.casos > div { padding: 10px 0; border-top: 1px solid var(--line); }
+.casos em { font-style: normal; font-weight: 700; color: #2F8A5B; margin-left: 10px; }
+.casos .nota { margin-top: 14px; font-size: 20px; }
+
+/* 4 */
+.gb { display: grid; grid-template-columns: 210px 1fr 130px; gap: 20px; align-items: center; margin-top: 20px; }
+.gl { font-size: 24px; font-weight: 700; }
+.gt { height: 56px; background: #E6EAF0; border-radius: 8px; overflow: hidden; }
+.gt i { display: block; height: 100%; }
+.gb b { font-size: 56px; font-weight: 800; text-align: right; }
+.gn { margin-left: 230px; font-size: 21px; color: var(--muted); margin-top: 4px; }
+.sd { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; font-size: 15px; color: var(--muted); margin: 4px 0; }
+.sd span { text-align: right; }
+.sd i { display: block; height: 12px; background: var(--azul); border-radius: 3px; }
+
+/* 5 */
+.columnas { display: flex; align-items: flex-end; gap: 34px; height: 300px; }
+.cq { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 120px; }
+.cq b { font-size: 28px; margin-bottom: 10px; }
+.cq i { width: 100%; background: var(--naranja); border-radius: 6px 6px 0 0; }
+.cq span { font-size: 18px; color: #A9B8CB; margin-top: 10px; height: 22px; white-space: nowrap; }
+
+/* 6 */
+.dos-tarjetas { display: grid; grid-template-columns: 1fr 1fr; gap: 50px; }
+.tarjeta { background: #fff; border-radius: 26px; padding: 50px 56px; box-shadow: 0 2px 0 var(--line); }
+.tt { font-size: 30px; font-weight: 800; }
+.tarjeta > b { display: block; font-size: 170px; font-weight: 800; line-height: 1.05; letter-spacing: -.03em; margin-top: 10px; }
+.tx { font-size: 26px; color: #4A5568; }
+
+/* Barras */
+.br { display: flex; align-items: center; gap: 16px; margin: 16px 0; }
+.brn { width: 260px; flex: none; font-size: 24px; text-align: right; }
+.brt { display: flex; align-items: center; gap: 12px; }
+.brb { height: 38px; border-radius: 5px; display: inline-block; }
+.brv { font-size: 24px; font-weight: 700; }
+
+/* 8 */
+.gente { display: flex; gap: 20px; }
+.persona { width: 92px; height: 210px; }
+
+/* 9 */
+.brujula { width: 100%; height: 470px; }
+.b1, .b2 { font: 700 15px Inter, sans-serif; fill: #2E6FA8; } .b2 { font-weight: 400; }
+.b3 { font: 700 16px Inter, sans-serif; fill: #E8833A; }
+.b4 { font: 400 14px Inter, sans-serif; fill: #6B7585; }
+.zonas { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 20px; }
+.zona { border-radius: 18px; padding: 26px 28px; }
+.zona b { display: block; font-size: 60px; font-weight: 800; line-height: 1.05; }
+.zona span { display: block; font-size: 22px; margin-top: 6px; }
+.za { background: var(--naranja); color: #fff; } .zb { background: #F8DCC2; } .zc { background: #E6EAF0; }
+
+/* 10 */
+.final .gigante { font-size: 84px; margin: 22px 0 70px; }
+.flujo { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 30px; }
+.paso { background: rgba(255,255,255,.07); border-radius: 22px; padding: 34px 36px; }
+.paso.fuerte { background: var(--naranja); }
+.paso b { display: block; font-size: 84px; font-weight: 800; line-height: 1; }
+.paso span { display: block; font-size: 24px; line-height: 1.4; margin-top: 14px; color: #E4EAF2; }
+.paso.fuerte span { color: #fff; }
+.nosabemos { margin-top: 56px; font-size: 21px; line-height: 1.5; color: #A9B8CB; max-width: 1600px; }
+.nosabemos b { color: #fff; }
+
+.cmp { margin-bottom: 30px; }
+.cmpt { font-size: 22px; font-weight: 700; margin-bottom: 8px; display: flex; justify-content: space-between; }
+.cmpt em { font-style: normal; color: var(--naranja); font-size: 20px; }
+.cmpb { display: grid; grid-template-columns: 120px 1fr 120px; gap: 14px; align-items: center; margin: 5px 0; }
+.cmpb .cl { font-size: 17px; color: #A9B8CB; }
+.cmpb i { display: block; height: 22px; border-radius: 4px; }
+.cmpb b { font-size: 24px; text-align: right; }
+.cmpb b.gr { color: #C3CAD4; font-weight: 600; }
+.fuente { font-size: 15px; line-height: 1.45; color: #8EA3BD; margin-top: 10px; }
+
+/* --- Historia «¿Más rico, más seguro?» --- */
+.escalera { display: flex; align-items: flex-end; gap: 22px; height: 420px; }
+.esc { display: flex; flex-direction: column; align-items: center; flex: 1; }
+.esc i { width: 100%; background: linear-gradient(180deg, #4F8DC6, #2E6FA8); border-radius: 10px 10px 0 0; }
+.esc span { font-size: 19px; color: #C9D4E2; margin-top: 12px; }
+.portada .leyenda { font-size: 18px; color: #8EA3BD; margin-top: 14px; display: block; }
+.rejilla-cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 40px 90px; }
+.cmp .cmpt { font-size: 26px; font-weight: 700; margin-bottom: 10px; display: block; }
+.cmp .cmpb { display: grid; grid-template-columns: 130px 1fr 150px; gap: 16px; align-items: center; margin: 8px 0; }
+.cmp .cmpb .cl { font-size: 19px; color: var(--muted); }
+.ct2 { height: 34px; background: #E6EAF0; border-radius: 6px; overflow: hidden; }
+.ct2 i { display: block; height: 100%; }
+.cmp .cmpb b { font-size: 34px; text-align: right; }
+.cmp .cmpb b.gr { color: #8A93A3; font-weight: 600; }
+.cmpn { font-size: 20px; font-weight: 700; color: var(--naranja); margin-top: 4px; }
+.fuente-claro { font-size: 16px; color: var(--muted); margin-top: 18px; max-width: 1500px; }
+.mps { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 18px; }
+.mp { display: grid; grid-template-columns: 170px 1fr 70px; gap: 12px; align-items: center; margin: 8px 0; font-size: 20px; color: #4A5568; }
+.mp i { display: block; height: 18px; border-radius: 3px; }
+.mp b { text-align: right; font-size: 20px; color: var(--ink); }
+.dos-tarjetas .tarjeta > b { font-size: 120px; }
+.combo { display: flex; align-items: flex-end; gap: 30px; height: 470px; }
+.cb { display: flex; flex-direction: column; align-items: center; flex: 1; }
+.cbr { font-size: 30px; font-weight: 800; color: #fff; background: var(--naranja); border-radius: 999px; padding: 4px 14px; margin-bottom: 14px; }
+.cbbar { width: 100%; background: var(--azul); border-radius: 8px 8px 0 0; }
+.cbt { font-size: 21px; font-weight: 700; margin-top: 12px; }
+.cbc { font-size: 17px; color: var(--muted); }
+.recom { margin-top: 48px; font-size: 23px; line-height: 1.5; color: #E4EAF2; max-width: 1650px; }
+.recom b { color: var(--naranja); }
+.final .nosabemos { margin-top: 22px; }
+
+.combo-bajo { height: 360px; }
+.combo-bajo .cbbar { background: var(--naranja); }
+.combo-bajo .cbr { background: transparent; font-size: 28px; }
+.combo-bajo .cbt { color: #C9D4E2; }
+.p-chica { width: 46px; height: 100px; }
+.gente { gap: 10px; flex-wrap: wrap; max-width: 300px; }
+.texto-m { font-size: 26px; line-height: 1.4; margin-top: 26px; }
+.caso { background: #fff; border-radius: 20px; padding: 18px 28px; }
+.caso > div { display: flex; justify-content: space-between; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--line); font-size: 22px; }
+.caso > div:last-child { border-bottom: 0; }
+.caso span { color: var(--muted); }
+.caso .malo b { color: var(--naranja); font-size: 44px; }
+.dos-tarjetas.tres { grid-template-columns: 1fr 1fr 1fr; gap: 40px; }
+.tres .tarjeta { padding: 44px 44px; }
+.tres .tx { margin-top: 12px; line-height: 1.4; }
+.tres .tx.gris { color: var(--muted); font-size: 22px; margin-top: 28px; }
+.tres .t2 { display: block; margin-top: 34px; }
+.metodo { display: grid; grid-template-columns: 1fr 120px 120px; align-items: baseline; gap: 10px; margin-top: 26px; }
+.metodo span { font-size: 21px; color: #4A5568; }
+.metodo b { font-size: 40px; font-weight: 800; text-align: right; }
+.metodo.cab { margin-top: 4px; }
+.metodo.cab em { font-style: normal; font-weight: 700; font-size: 20px; text-align: right; }
+.numero { display: block; font-size: 130px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
+.paso em { font-style: normal; font-weight: 700; color: #fff; display: block; margin-bottom: 6px; }
+.final .recom { margin-top: 60px; }
+.limites { display: grid; grid-template-columns: 1fr 1fr; gap: 34px 80px; }
+.lim { border-top: 4px solid var(--naranja); padding-top: 18px; }
+.lim b { display: block; font-size: 30px; margin-bottom: 10px; }
+.lim span { display: block; font-size: 23px; line-height: 1.45; color: #4A5568; }
+</style></head><body>
+
+<section class="slide oscura portada">
+  <div class="izq">
+    <div class="marca">Gerencia de Riesgo de Crédito · 50.000 tarjetas</div>
+    <h1 class="gigante">¿Más rico,<br>más seguro?</h1>
+    <p class="sub">El banco sube cupos y asciende tarjetas según el ingreso, y vigila sobre todo a los clientes pequeños.</p>
+    <div class="items">
+      <div><svg viewBox="0 0 24 24" class="ico"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1.3"/><circle cx="4.5" cy="12" r="1.3"/><circle cx="4.5" cy="18" r="1.3"/></svg><div><b>Lo que decide</b><span>A quién subir el cupo, a quién ascender de tarjeta y a quién llamar cada mes antes de que caiga en mora.</span></div></div>
+      <div><svg viewBox="0 0 24 24" class="ico"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg><div><b>Lo que le cuesta equivocarse</b><span>₹3.278 millones, el 21,6 % de todo el saldo de la cartera, están en clientes con puntaje bajo. Si los busca donde no están, no los ve.</span></div></div>
+      <div><svg viewBox="0 0 24 24" class="ico"><path d="M4 20h16M5 17V10M9 17V10M15 17V10M19 17V10M3 9l9-5 9 5z"/></svg><div><b>Lo que le vendemos</b><span>Un diagnóstico de dónde está el riesgo. No una predicción: no hay datos de mora.</span></div></div>
+    </div>
+    <div class="equipo">Equipo 02 · Oscar Contreras · Juan Pablo Sarmiento · Steven Navarro · Juan Diego Grajales</div>
+  </div>
+  <div class="der"><div class="escalera"><div class="esc"><i style="height:70px"></i><span>Basic</span></div><div class="esc"><i style="height:132px"></i><span>Silver</span></div><div class="esc"><i style="height:194px"></i><span>Gold</span></div><div class="esc"><i style="height:256px"></i><span>Platinum</span></div><div class="esc"><i style="height:318px"></i><span>Signature</span></div></div><div class="leyenda">Cada tarjeta, más cupo que la anterior</div></div>
+  <div class="pag">1 / 6</div>
+</section>
+<section class="slide oscura">
+  <div class="tag">Lo que muestran los datos</div><h1>La tarjeta dice cuánto gasta el cliente, no cómo paga</h1>
+  <div class="cuerpo"><div class="fila centro">
+      <div class="col">
+        <div class="dato"><b class="naranja">0,2</b><span>de cada 100 partes de las diferencias de puntaje se explican por la tarjeta.</span></div>
+        <div class="dato"><b class="azul">53</b><span>de cada 100 partes de las diferencias de capacidad, sí.</span></div>
+      </div>
+      <div class="col ancha"><div class="ct">De cada 100 clientes de cada tarjeta, cuántos tienen el peor puntaje</div>
+        <div class="combo combo-bajo"><div class="cb"><span class="cbr">20,3</span><i class="cbbar" style="height:284px"></i><span class="cbt">Basic</span></div><div class="cb"><span class="cbr">21,1</span><i class="cbbar" style="height:295px"></i><span class="cbt">Silver</span></div><div class="cb"><span class="cbr">20,7</span><i class="cbbar" style="height:290px"></i><span class="cbt">Gold</span></div><div class="cb"><span class="cbr">18,0</span><i class="cbbar" style="height:252px"></i><span class="cbt">Platinum</span></div><div class="cb"><span class="cbr">17,5</span><i class="cbbar" style="height:245px"></i><span class="cbt">Signature</span></div></div>
+        <p class="pie">Entre Signature y Basic hay 9 puntos de diferencia en el puntaje promedio. Con la ficha de riesgo de un cliente, adivinar su tarjeta sale igual que al azar (34 de cada 100).</p></div>
+    </div></div>
+  <div class="pag">2 / 6</div>
+</section>
+<section class="slide">
+  <div class="tag">Un número o varios</div><h1>Un número resume el tamaño del cliente, pero deja fuera a 8 de cada 10 en riesgo</h1>
+  <div class="cuerpo"><div class="fila">
+      <div class="col">
+        <div class="ct">Lo que gana con un solo número (el tamaño)</div>
+        <div class="dato"><b class="azul">50</b><span>de cada 100 partes de la información de 21 columnas en un solo número: ingreso, cupo, gasto y uso de la tarjeta.</span></div>
+      </div>
+      <div class="col">
+        <div class="ct">Lo que pierde</div>
+        <div class="gente"><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#2E6FA8" stroke="#2E6FA8" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#2E6FA8" stroke="#2E6FA8" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#2E6FA8" stroke="#2E6FA8" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#2E6FA8" stroke="#2E6FA8" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg><svg viewBox="0 0 40 80" class="persona p-chica"><circle cx="20" cy="13" r="11" fill="#E8833A" stroke="#E8833A" stroke-width="3"/><path d="M4 76 V44 Q4 29 20 29 Q36 29 36 44 V76 Z" fill="#E8833A" stroke="#E8833A" stroke-width="3"/></svg></div>
+        <p class="texto-m"><b class="naranja">8.214</b> de los 10.046 clientes de peor puntaje no aparecen entre los más «grandes». El riesgo va por otro eje.</p>
+      </div>
+      <div class="col">
+        <div class="ct">Un caso real: cliente CC141411</div>
+        <div class="caso">
+          <div><span>Tarjeta</span><b>Signature</b></div>
+          <div><span>Ingreso</span><b>₹3,97 millones</b></div>
+          <div><span>Tamaño</span><b>más grande que 91 de cada 100</b></div>
+          <div class="malo"><span>Puntaje</span><b>433</b></div>
+        </div>
+        <p class="pie">Con un solo número se ve seguro. Con dos números entra primero a la lista.</p>
+      </div>
+    </div></div>
+  <div class="pag">3 / 6</div>
+</section>
+<section class="slide">
+  <div class="tag">Qué hay detrás</div><h1>Detrás del gasto hay dos conductas, y el método cambia la lista de cupos</h1>
+  <div class="cuerpo"><div class="dos-tarjetas tres">
+      <div class="tarjeta"><span class="tt azul">Capacidad</span><p class="tx">cuánto gasta el cliente <b>cada vez</b>: ticket, cupo, ingreso</p>
+        <span class="tt azul t2">Frecuencia</span><p class="tx">cuántas <b>veces</b> usa la tarjeta</p>
+        <p class="tx gris">El riesgo no es una conducta de este tipo: el puntaje no va con ninguna de las dos.</p></div>
+      <div class="tarjeta"><span class="tt">Dos métodos, los mismos nombres</span>
+        <div class="metodo"><span>Lo común que declara</span><b class="naranja">71</b><b class="azul">68</b></div>
+        <div class="metodo"><span>Error al reproducir la cartera</span><b class="naranja">0,035</b><b class="azul">0,019</b></div>
+        <div class="metodo cab"><span></span><em class="naranja">PCFA</em><em class="azul">PF</em></div>
+        <p class="tx gris">PCFA cuenta como común parte de lo que es solo de cada cliente.</p></div>
+      <div class="tarjeta"><b class="numero naranja">1.584</b><p class="tx">de los 10.000 clientes de mayor capacidad cambian si se usa PCFA en vez de PF.</p>
+        <p class="tx gris">Cliente CC108559 (Gold): compra poco pero caro. Con PF entra a la lista; con PCFA, no.</p>
+        <p class="tx"><b>Usamos PF.</b></p></div>
+    </div></div>
+  <div class="pag">4 / 6</div>
+</section>
+<section class="slide oscura final">
+  <div class="tag">La recomendación</div>
+  <h1 class="gigante">El ingreso dice cuánto está en juego,<br>no quién va a pagar</h1>
+  <div class="flujo">
+    <div class="paso"><b>8.301</b><span><em>1 · Quién entra:</em> los clientes con 560 puntos o menos, en todas las tarjetas. Deben el 21,6 % del saldo de la cartera.</span></div>
+    <div class="paso fuerte"><b>85,6 %</b><span><em>2 · En qué orden:</em> los 3.998 grandes (zona A) concentran ese saldo de la lista. Primero, llamada del gestor; los 4.303 pequeños, mensajes.</span></div>
+    <div class="paso"><b>0</b><span><em>3 · Cupos sin puntaje:</em> ningún aumento ni ascenso de tarjeta sin pasar el puntaje. El monto, por capacidad calculada con PF.</span></div>
+  </div>
+  <div class="recom"><b>Además:</b> los 881 clientes de perfil raro que quedan fuera de la lista van a revisión de la cuenta, no a cobranza.</div>
+  <div class="pag">5 / 6</div>
+</section>
+<section class="slide">
+  <div class="tag">Los límites</div><h1>Lo que no sabemos todavía</h1>
+  <div class="cuerpo"><div class="limites"><div class="lim"><b>Quién cae en mora</b><span>No hay datos de mora. Usamos el puntaje, que depende en un 95 % de dos columnas: cuánto paga y cuánto usa del cupo. Falta el historial de mora de 6 a 12 meses.</span></div><div class="lim"><b>Qué causa el riesgo</b><span>Todo son asociaciones en una foto de un momento. Que los avances en efectivo vayan con el riesgo no dice que lo causen.</span></div><div class="lim"><b>Si las cifras valen en su banco</b><span>La cartera es simulada: gasta unas 4 veces y debe unas 11 veces lo que una tarjeta real de India. Se lleva el método; los conteos se recalculan.</span></div><div class="lim"><b>A quién no se le aplica</b><span>1.641 clientes de perfil raro no siguen la regla de la cartera. Para ellos, revisión a mano.</span></div><div class="lim"><b>Lo que falta en la ficha</b><span>Deuda con otros bancos, ingreso verificado e historia de pagos mes a mes.</span></div></div></div>
+  <div class="pag">6 / 6</div>
+</section>
+</body></html>

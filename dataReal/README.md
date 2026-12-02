@@ -1,8 +1,16 @@
-# dataReal — datos reales de India para contrastar el dataset sintético
+# dataReal — datos reales para contrastar el dataset sintético
 
 Fuentes reales y verificables para comparar contra `data/bronze/synthetic_credit_card_customer_behavior_dataset.csv`.
-No existe una base pública real de India **a nivel de cliente** con estas variables. Por eso casi todas las
-comparaciones son contra **promedios, proporciones y distribuciones agregadas** del país o de un emisor.
+No existe una base pública real de India **a nivel de cliente** con estas variables. Por eso hay dos tipos de fuente:
+
+1. **Clientes reales de otros mercados** (una fila por cliente, se puede repetir todo el análisis del sintético):
+   - `bronze/uci_default_taiwan/` — *Default of Credit Card Clients*, UCI (Yeh & Lien, 2009). 30 000 clientes de
+     un banco de Taiwán, abr–sep 2005, en NT$, **con mora real** del mes siguiente. Licencia CC BY 4.0.
+   - `bronze/kaggle_cc_general/` — *CC GENERAL* (Kaggle). 8 950 tarjetahabientes de un banco no identificado,
+     6 meses, comportamiento de compra, avances y pagos. Sin mora.
+   **No son clientes de India**: se usan para probar la **estructura** (qué va con el riesgo), no las cifras.
+2. **Agregados de India** (banco × mes, distrito, encuestas): para comparar **niveles** sin unidades
+   (uso del cupo, pago total, morosidad).
 
 Fecha de descarga: 16-nov-2026. Todos los scripts se corren desde la raíz del repo con el entorno del proyecto:
 
@@ -14,6 +22,49 @@ Fecha de descarga: 16-nov-2026. Todos los scripts se corren desde la raíz del r
 
 ---
 
+## 0. Estructura: bronze → silver → gold
+
+```
+dataReal/
+├── bronze/   fuentes crudas tal como se descargaron (CSV, PDF, JSON). No se editan. MANIFIESTO.csv = tamaño y sha256
+├── silver/   tablas limpias, tipadas y en rupias + bitácora de calidad + cifras de PDF transcritas (benchmarks_externos.csv)
+├── gold/     matrices de análisis (una fila por unidad real) + perfil_variables.csv
+└── scripts/  pipeline_00 … pipeline_06 (+ ejecutar_pipeline.py) y los scripts de descarga/inspección
+```
+
+Todo se regenera con un solo comando (desde la raíz del repo):
+
+```bash
+.venv/bin/python -I dataReal/scripts/ejecutar_pipeline.py
+```
+
+| Script | Capa | Entrada → salida |
+|---|---|---|
+| `pipeline_00_bronze_manifiesto.py` | bronze | todo `bronze/` → `bronze/MANIFIESTO.csv` |
+| `pipeline_01_silver_rbi_tarjetas.py` | silver | RBI tarjetas 2022+ → `silver/rbi_tarjetas_banco_mes.csv` + `rbi_tarjetas_calidad.csv` (quita duplicados y fechas mal puestas, corrige columnas de ATM invertidas, miles → rupias) |
+| `pipeline_02_silver_rbi_bsr.py` | silver | RBI BSR → `silver/bsr_tarjetas_distrito_anio.csv` (distrito × año, rupias) |
+| `pipeline_03b_silver_clientes.py` | silver | UCI Taiwán (`.xls`, encabezado en la fila 2) y CC GENERAL → `silver/taiwan_clientes.csv` (PAY_0 → PAY_1, `default` → `mora`, códigos etiquetados), `silver/ccgeneral_clientes.csv` y la bitácora `silver/clientes_calidad.csv` (códigos sin documentar, saldos negativos, saldos sobre el cupo, faltantes…). No borra clientes |
+| `pipeline_03_silver_findex.py` | silver | microdatos Findex → `silver/findex_individuos.csv` (decodificado según el codebook) |
+| `pipeline_04_silver_benchmarks.py` | silver | cifras de SBI Card, CIBIL, CRIF y Worldline (transcritas con su página) + Findex agregado → `silver/benchmarks_externos.csv` |
+| `pipeline_05_gold.py` | gold | silver → `gold/rbi_banco_mes_gold.csv` (1 340 banco-meses), `rbi_banco_gold.csv` (30 bancos), `bsr_distrito_2023_gold.csv` (669 distritos), `findex_gold.csv` (3 000 personas) |
+| `pipeline_05b_gold_clientes.py` | gold | silver → `gold/taiwan_gold.csv` (30 000 × 35: saldo y pago medios, uso del cupo, proporción pagada, meses de atraso, grupo de educación) y `gold/ccgeneral_gold.csv` (8 949: montos por mes de antigüedad, ticket, uso del cupo; se quita 1 cliente sin cupo) |
+| `pipeline_06_perfil.py` | gold | gold → `gold/perfil_variables.csv` (n, faltantes, media, asimetría… por variable) |
+
+**Unidad de observación.** No existe una base pública real de India por cliente, así que la unidad cambia según la fuente:
+cliente (Taiwán, CC GENERAL; no India), banco × mes (RBI), distrito (BSR) o persona (Findex, solo 177 tarjetahabientes). Las reglas de inclusión del gold
+(≥ 50 000 tarjetas por banco-mes, ≥ 500 cuentas por distrito) están documentadas en `pipeline_05_gold.py`.
+Las razones por tarjeta son siempre **cociente de totales**, nunca promedio de razones.
+
+El análisis en R está en `../Entrega/analisis_real_credit_card.Rmd`: repite sobre los 30 000 clientes de Taiwán
+todo lo del informe sintético (Mahalanobis, PCA, factorial PCFA vs PF, MANOVA, tres casos), prueba la estructura de
+gasto con CC GENERAL y compara niveles con India y con el sintético. Lee solo `silver/` y `gold/`.
+El informe anterior, hecho solo con agregados de India, quedó en `../Entrega/analisis_real_india_agregados.Rmd`.
+
+> Las rutas de las secciones siguientes (`rbi_card_stats/`, `rbi_credit_scb/`, etc.) son ahora subcarpetas de `bronze/`.
+
+
+---
+
 ## 1. Inventario y veredicto
 
 | Carpeta | Fuente (institución) | Periodo | Nivel | Formato | Script de inspección | Veredicto |
@@ -22,11 +73,14 @@ Fecha de descarga: 16-nov-2026. Todos los scripts se corren desde la raíz del r
 | `rbi_credit_scb/` | **RBI** — Basic Statistical Returns (BSR-1), rubro *Personal Credit Cards* | 2010 → 2023, anual | Distrito × grupo poblacional × tipo de banco | CSV (filtrado) | `inspeccionar_rbi_bsr_tarjetas.py` | ✅ **Se queda.** Es la única fuente con cupo y saldo reales |
 | `sbi_card_investor_presentations/` | **SBI Card** (2.º emisor, ~19 % del mercado), presentaciones a inversionistas | Q4 FY25, Q4 FY26, Q1 FY27 | Emisor (cartera completa) | PDF (+ .txt extraído) | `inspeccionar_pdfs.py` | ✅ **Se queda.** Trae perfil de edad, ocupación, mezcla de saldo (transactor/revolver/EMI) y morosidad |
 | `crif_highmark_reports/` | **CRIF High Mark** (buró de crédito) — *How India Lends*, *The Credit Goes to Her* | FY24 → dic-2025 | Mercado | PDF (+ .txt) | `inspeccionar_pdfs.py` | ✅ **Se queda.** Trae saldo total del mercado, cuentas activas y morosidad de tarjetas |
+| `transunion_cibil_cmi/` | **TransUnion CIBIL** — Credit Market Indicator, junio 2025 | mar-23 → mar-25 | Mercado (población con crédito activo) | PDF (+ .txt) | — | ✅ **Se queda.** Distribución de consumidores por tramo de score (p.15). Descargado a mano (la web da 403 a scripts) |
 | `worldline_digital_payments/` | **Worldline India** — Digital Payments Report 1H 2025 | ene-2024 → jun-2025 | Mercado | PDF (+ .txt) | `inspeccionar_pdfs.py` | ✅ **Se queda** (complemento): ticket POS y online, principales categorías de comercio |
-| `worldbank_findex_india/` | **Banco Mundial** — Global Findex 2025 (encuesta) | 2011, 2014, 2017, 2021, 2024 | País (y algunos subgrupos) | CSV + glosario XLSX | `inspeccionar_findex.py` | ✅ **Se queda.** Da penetración (% adultos con tarjeta) y % que paga el saldo completo |
+| `worldbank_findex_india/` | **Banco Mundial** — Global Findex 2025 (encuesta) | 2011, 2014, 2017, 2021, 2024 | País (agregado) + **microdatos 2024 (n = 3 000)** en `microdatos/` | CSV + glosario XLSX + codebook JSON | `inspeccionar_findex.py`, `analizar_findex_microdatos.py` | ✅ **Se queda.** Penetración, % que paga el saldo completo y, con los microdatos, perfil de tarjetahabientes por sexo, edad e ingreso (solo 177 con tarjeta) |
 | `rbi_mobile_banking/` | **RBI** — Mobile Banking Statistics (espejo IDP) | 2011 → 2025-12, mensual | Banco × mes | CSV | `inspeccionar_mobile_banking.py` | ⚠️ **Proxy débil** de `Mobile_App_Login` |
-| `mospi_plfs_2023_24/` | **MoSPI** — PLFS: nota de prensa del informe anual 2023-24 y boletín trimestral abr-jun 2024 | 2023-24 | País | PDF (+ .txt) | `inspeccionar_pdfs.py` | ⚠️ **Contexto.** Distribución por tipo de empleo; los ingresos de la población general **no** son los de tarjetahabientes |
+| `mospi_plfs_2023_24/` | **MoSPI** — PLFS: nota de prensa del informe anual 2023-24 y boletín trimestral abr-jun 2024 (+ ficha DDI `PLFS_2023_24_metadata_DDI.json`) | 2023-24 | País | PDF (+ .txt) + JSON de metadata | `inspeccionar_pdfs.py` | ⚠️ **Contexto.** Microdatos **no obtenidos** (el portal exige registro y no se pudo completar). Distribución por tipo de empleo; los ingresos de la población general **no** son los de tarjetahabientes |
 | `worldbank_wdi_india/` | **Banco Mundial** — World Development Indicators | 2000 → 2025 | País | CSV | `descargar_wdi.py` | ⚠️ **Contexto.** Ingreso per cápita, quintiles, pirámide de edad, tasa de cambio e IPC (para deflactar) |
+| `uci_default_taiwan/` | **UCI Machine Learning Repository** — Default of Credit Card Clients (Yeh & Lien, 2009) | abr → sep 2005 | **Cliente** (30 000) | XLS (dentro de ZIP) | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Única base pública con clientes reales **y mora observada**. No es India (Taiwán, NT$) |
+| `kaggle_cc_general/` | **Kaggle** — Credit Card Dataset for Clustering (CC GENERAL) | 6 meses (sin fecha) | **Cliente** (8 950) | CSV | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Comportamiento de compra, avances y pagos por cliente. Banco y país no identificados; sin mora |
 | `_descartados/kaggle_credit_card_spending_india/` | Kaggle *Credit Card Spending Habits in India* | 2013-2015 | Transacción | CSV | `inspeccionar_kaggle_spending.py` | ❌ **Descartado.** Es casi con certeza simulado: montos uniformes, ~25 % por tipo de tarjeta, medianas idénticas |
 
 Scripts de descarga o filtrado: `descargar_worldbank.py` (Findex), `descargar_wdi.py` (WDI) y
@@ -52,10 +106,10 @@ porque el texto se extrajo automáticamente de gráficos.
 
 | Variable sintética | Sintético | Valor real | Fuente | ¿Comparable? |
 |---|---|---|---|---|
-| `Age` | ≤30: 38.4 % · 31-45: 40.4 % · >45: 21.2 % | Tarjetas vigentes SBI Card (mar-26): <30: 19 % · 31-45: 55 % · >45: 26 %. Nuevas cuentas: 30 / 50 / 20 % | SBI Card abr-2026, p.15 | Sí (un emisor) |
-| `Gender` | M 55.2 % · F 44.8 % | Solo hay contexto: CRIF dice que las mujeres crecen más rápido "desde una base pequeña" en tarjetas; el Findex por sexo no está publicado para India | CRIF *Credit Goes to Her* mar-2026, p.6 | Parcial. Para la cifra exacta: microdatos de Findex o CIBIL |
+| `Age` | ≤30: 38.4 % · 31-45: 40.4 % · >45: 21.2 % | Tarjetas vigentes SBI Card (mar-26): <30: 19 % · 31-45: 55 % · >45: 26 %. Nuevas cuentas: 30 / 50 / 20 %. **Findex 2024 (tarjetahabientes, ponderado, n=177): ≤30: 45.7 % · 31-45: 39.4 % · >45: 14.8 %** | SBI Card abr-2026, p.15; Findex microdatos | Sí (un emisor + encuesta nacional; n pequeño) |
+| `Gender` | M 55.2 % · F 44.8 % | **Findex 2024 (microdatos, ponderado, n=177): M 63.8 % · F 36.2 %**. Penetración: hombres 5.9 %, mujeres 3.4 %. CRIF: las mujeres crecen más rápido "desde una base pequeña" | Findex microdatos; CRIF mar-2026, p.6 | Sí (n pequeño; margen de error amplio) |
 | `Occupation` | Empleado privado + público: 57.1 % · Independiente + empresario: 27.0 % · Jubilado + estudiante: 15.9 % | Nuevas cuentas SBI Card: asalariados 61 % · independientes 39 %. Asalariados por empleador: Gobierno/PSU 34 %, Cat A 24 %, Cat B 42 % | SBI Card Q4 FY25, p.15 | Sí (agrupando categorías) |
-| `Annual_Income` | Media ₹14.8 lakh, mediana ₹11.3 lakh | Población general (no tarjetahabientes): ingreso mensual de asalariados ~₹20 700 y de independientes ~₹13 300 (PLFS 2023-24, citado en el Economic Survey 2024-25; **verificar**). Ingreso per cápita y quintiles en WDI | PLFS / WDI | Solo contexto. Sirve para mostrar que el sintético representa la parte más rica de la distribución |
+| `Annual_Income` | Media ₹14.8 lakh, mediana ₹11.3 lakh | Población general (no tarjetahabientes): ingreso mensual de asalariados ~₹20 700 y de independientes ~₹13 300 (PLFS 2023-24, citado en el Economic Survey 2024-25; **verificar**). Ingreso per cápita y quintiles en WDI | PLFS / WDI | Solo contexto. Findex (microdatos) da quintiles: el 37.6 % de los tarjetahabientes está en el quintil más rico y solo el 10.3 % en el más pobre; penetración 2.4 % (Q1) → 8.7 % (Q5). Sirve para mostrar que el sintético representa la parte más rica |
 | `Card_Type` | Gold 33.8 % … Signature 5 % | No hay estadística pública por variante de tarjeta. Sí hay concentración por emisor: HDFC 22 %, SBI 19 %, ICICI 16 %, Axis 14 % | RBI card stats | No directo |
 | `Credit_Limit` | Media ₹7.1 lakh, mediana ₹3.96 lakh | Cupo promedio por cuenta en 2023: **₹1.34 lakh** (P10-P90 entre distritos: ₹73 k – ₹184 k) | RBI BSR | Sí (promedio) |
 | `Card_Age_Months` | Media 53.6 | No encontrado | — | No |
@@ -66,13 +120,13 @@ porque el texto se extrajo automáticamente de gráficos.
 | `International_Transactions` | 40.7 % con al menos una | No encontrado en fuentes abiertas | — | No |
 | `Outstanding_Balance` | Media ₹3.03 lakh | Saldo por cuenta: **₹28 k** (RBI BSR 2023). SBI Card: ₹25.8 k por tarjeta (mar-26). CRIF: ₹3.42 lakh crore / 109 M tarjetas ≈ ₹31 k (dic-25) | RBI BSR; SBI p.8; CRIF feb-26 p.5 | Sí |
 | `Statement_Balance`, `Payment_Amount` | Medias ₹3.66 lakh / ₹2.79 lakh | No publicado directamente | — | No |
-| `Payment_Ratio` | 3.4 % con PR = 1; 35.5 % con PR ≥ 0.95 | Findex 2024: **87 %** de quienes usaron tarjeta pagaron todo a tiempo. SBI Card: saldo = transactor 46 % · revolver 22 % · EMI 32 % | Findex; SBI p.8 | Sí (con matices de definición) |
+| `Payment_Ratio` | 3.4 % con PR = 1; 35.5 % con PR ≥ 0.95 | Findex 2024: **87 %** de quienes usaron tarjeta pagaron todo a tiempo (microdatos: 86 de 95 = 90.5 % sin ponderar). SBI Card: saldo = transactor 46 % · revolver 22 % · EMI 32 % | Findex; SBI p.8 | Sí (con matices de definición) |
 | `Credit_Utilization` | Media 0.43 (agregado 0.43) | **0.21** agregado nacional (2023). Mediana entre distritos: 0.25 | RBI BSR | Sí |
 | `Cash_Advance_Amount` | 29.7 % lo usa | ~**0.6 %** de las tarjetas hace un retiro en ATM al mes; retiro promedio ₹5 580 | RBI card stats | Sí (aprox.) |
 | `EMI_Count` | 83.7 % con al menos 1 EMI | 32 % del saldo de SBI Card está en EMI; CRIF habla de un giro hacia productos EMI | SBI p.8; CRIF p.50 | Parcial |
 | `Reward_Points_*` | — | No hay estadística pública | — | No |
 | `Mobile_App_Login` | Media 33 al mes | ~**67** transacciones de banca móvil por cliente activo al mes (2025, incluye UPI; no son logins) | RBI mobile banking | Proxy débil |
-| `Credit_Score` | Media 629, mediana 638 | No se pudo descargar: los PDF de TransUnion CIBIL devuelven 403. Morosidad como referencia de riesgo: PAR 31-90 de tarjetas 2.1 % (CRIF dic-25), GNPA SBI Card 2.41 % | CRIF p.51-53; SBI p.4 | Parcial |
+| `Credit_Score` | Media 629, mediana 638, máx. 792 | **CIBIL CMI mar-25 (CreditVision 300-900, consumidores con crédito activo):** super prime (791-900) 7 % · prime plus (771-790) 18 % · prime (731-770) 31 % · near prime (681-730) 22 % · subprime (≤680) 23 % (suma 101 % por redondeo). El sintético cae casi todo en subprime/near prime (~45 % real). Morosidad: PAR 31-90 de tarjetas 2.1 % (CRIF dic-25), GNPA SBI Card 2.41 % | TransUnion CIBIL CMI jun-2025, p.15 (verificar en la página); CRIF p.51-53; SBI p.4 | Sí (por tramos; escala CreditVision ≠ score de la base y población distinta) |
 | Contexto de penetración | 50 000 clientes | Solo el **4.6 %** de los adultos indios tiene tarjeta de crédito (2024). Hay 114-118 M de tarjetas | Findex; RBI | Clave para interpretar |
 
 ### Lectura rápida (sin hacer el análisis por ustedes)
@@ -86,22 +140,26 @@ La edad también está más cargada hacia menores de 30 que la cartera de SBI Ca
 
 ---
 
-## 3. Qué no se consiguió (y cómo conseguirlo a mano)
-- **Distribución del CIBIL score**: transunioncibil.com bloquea las descargas automáticas (403). Bajen a mano los
-  informes *Credit Market Indicator* (CMI) en https://www.transunioncibil.com/lp/cmi-report-june-2025.
-- **Edad, sexo e ingreso de los tarjetahabientes a nivel individual**: están en los microdatos de Global Findex 2025
-  para India (registro gratuito): https://microdata.worldbank.org (buscar "Global Findex 2025 India").
-- **Ingresos del PLFS (tablas oficiales)**: el PDF del informe anual devolvía 404. Microdatos en
-  https://microdata.gov.in/NADA/index.php/catalog/213 (registro gratuito).
-- **Tablas del RBI directamente** (rbi.org.in / rbidocs): tienen protección anti-bots. Por eso se usó el espejo de
-  India Data Portal (https://indiadataportal.com), que cita al RBI como fuente.
+## 3. Qué no se consiguió
+- **Clientes reales de India**: no hay ninguna base pública por cliente (los bancos y burós no publican microdatos).
+  Se reemplazó con clientes reales de Taiwán y de CC GENERAL (sección 1) más los agregados de India.
+- **Ingresos del PLFS (microdatos)**: https://microdata.gov.in/NADA/index.php/catalog/213 exige registro y no se pudo
+  descargar; solo se guardó la ficha DDI. Es opcional: el ingreso de la población general no es el de los
+  tarjetahabientes. Como contexto se usan WDI y la nota de prensa del PLFS.
+- **Tablas del RBI directamente** (rbi.org.in / rbidocs): tienen protección anti-bots. Se usó el espejo de India Data
+  Portal (https://indiadataportal.com), que cita al RBI como fuente. No hace falta bajarlas a mano.
+- Resueltos a mano: distribución del CIBIL score (`transunion_cibil_cmi/`) y microdatos de Findex
+  (`worldbank_findex_india/microdatos/`).
 
 ## 4. URLs de origen
+- UCI Default of Credit Card Clients: https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients (cita en `bronze/uci_default_taiwan/LEEME.md`)
+- CC GENERAL: https://www.kaggle.com/datasets/arjunbhasin2013/ccdata (copia descargada y sha256 en `bronze/kaggle_cc_general/LEEME.md`)
 - RBI card stats 2022+: https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/1bb59cb1-6965-4c02-88ab-82333f101f5b/download/bankwise_atm_pos_card_statistics_2022_onwards.csv (origen: https://rbi.org.in/Scripts/ATMView.aspx)
 - RBI card stats 2011-2022: https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/7f303693-2dd0-42e7-9a70-d7a9cd917f66/download/bankwise-atm-pos-card-statistics-20112022.csv
 - RBI BSR (crédito SCB): https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/733d27c5-e6a7-4cbf-a03e-b7cda032b608/download/credit-by-scheduled-commercial-banks.csv
 - RBI mobile banking: https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/7db4c888-ac0c-4820-9982-c4ea04307f4b/download/mobile-banking-statistics.csv
-- Global Findex 2025: https://www.worldbank.org/en/publication/globalfindex/download-data
+- Global Findex 2025: https://www.worldbank.org/en/publication/globalfindex/download-data · microdatos: https://microdata.worldbank.org (IND_2024_FINDEX_v02_M)
+- TransUnion CIBIL CMI: https://www.transunioncibil.com/lp/cmi-report-june-2025
 - WDI: https://api.worldbank.org/v2/country/IND/indicator/...
 - SBI Card: https://www.sbicard.com/en/who-we-are/business-presentations.page
 - CRIF High Mark: https://www.crifhighmark.com/media/6260/how-india-lends-feb-2026.pdf (y los demás en la carpeta)

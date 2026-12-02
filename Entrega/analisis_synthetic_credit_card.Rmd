@@ -11,7 +11,7 @@ output:
   html_document:
     toc: true
     toc_depth: 3
-    number_sections: true
+    number_sections: false
     df_print: paged
     theme: readable
     highlight: tango
@@ -106,7 +106,10 @@ qué orden?
 (Módulos 16 y 17) resume la ficha de 21 columnas en pocos ejes y muestra si
 el tamaño del cliente y su riesgo van en la misma dirección o en
 direcciones distintas. Mahalanobis (Módulo 13) busca los clientes con
-combinaciones raras antes de resumir.
+combinaciones raras antes de resumir. El análisis factorial (Módulo 18)
+busca qué comportamientos hay detrás del dinero, con dos métodos (PCFA y
+PF), y la MANOVA (Módulo 18-B) prueba si los tipos de tarjeta tienen de
+verdad perfiles distintos.
 
 **Qué no hacemos.**
 
@@ -132,6 +135,46 @@ tamaño decide en qué orden.
 
 ------------------------------------------------------------------------
 
+# El informe en siete secciones {-}
+
+El informe es largo porque recorre el curso módulo por módulo. Para la
+Gerencia se lee en siete secciones, y la tabla dice dónde está cada una.
+Los Módulos 1 a 15 son la preparación (cortes 1 y 2). Los Módulos 19 y
+20 son controles: el 19 usa todas las variables y el 20 compara con
+datos reales de India.
+
+| Sección | Qué contesta | Dónde está |
+|:--|----|----|
+| 1 · El encargo | Quién es el cliente, qué decide y qué le vendemos: un **diagnóstico**, no una predicción | Tabla de decisiones y «Pregunta y alcance» (arriba) |
+| 2 · ¿Puedo confiar en los datos? | Qué entró, qué salió, qué atípicos se estudiaron y cuáles se corrigieron | Tabla de decisiones (filas 1 a 3), Módulo 2 y Módulo 13 (Mahalanobis) |
+| 3 · Lo más importante de componentes principales | Cuánto guarda, qué mide cada componente, a quién deja por fuera y el mapa con el corte | Módulos 16 y 17 |
+| 4 · ¿Qué hay detrás? Factorial con PCFA y PF | Qué comportamientos hay detrás de las variables, y si cambian con el método | Módulo 18 («¿Depende del método? PCFA frente a PF») |
+| 5 · ¿Los grupos son distintos? | MANOVA por tipo de tarjeta: ¿es real?, ¿es grande?, ¿separa? | Módulo 18-B |
+| 6 · Lo que no sabemos todavía | Causas, variables que faltan, casos a los que no se aplica | Sección «Lo que no sabemos todavía», al final |
+| 7 · Lo que le recomendamos | Tres decisiones, cada una con su cifra | Sección «Lo que le recomendamos», al final |
+
+**Tres clientes que seguimos de principio a fin.** No son el mejor ni el
+peor de la cartera. Los escogimos porque cada uno muestra algo que el
+promedio esconde:
+
+- **Caso 1 · `CC141411`, el cliente grande con puntaje bajo.** Tiene
+  tarjeta Signature e ingreso alto. Según la creencia «más rico, más
+  seguro», sería de los clientes más seguros. Muestra qué se pierde si
+  la cartera se resume en un solo número.
+- **Caso 2 · `CC102772`, el raro que nadie ve.** Tiene tarjeta Basic y
+  paga casi todo su saldo. Ninguna de sus variables es extrema por
+  separado, pero su combinación es la más rara de las que la revisión
+  columna por columna no encuentra.
+- **Caso 3 · `CC108559`, el que cambia con el método.** Es un cliente
+  Gold corriente. Entra o sale del 20 % de mayor capacidad según el
+  factorial se haga con PCFA o con PF.
+
+Los tres aparecen con su ficha en el Módulo 1, y luego en Mahalanobis
+(Módulo 13), en el mapa (Módulo 17), en el factorial (Módulo 18), en la
+MANOVA (Módulo 18-B) y en la recomendación.
+
+------------------------------------------------------------------------
+
 # Contexto y Objetivos del Análisis
 
 Este documento desarrolla la exploración multidimensional del conjunto
@@ -142,7 +185,7 @@ comportamiento de gasto y su historial de pago. Integra de manera
 secuencial los métodos, herramientas conceptuales y requerimientos
 desarrollados en las sesiones S01 a S10 de la asignatura, en la sesión
 de normal multivariante y distancia de Mahalanobis, y en las dos
-sesiones de componentes principales, organizados en veinte módulos
+sesiones de componentes principales, organizados en veintiún módulos (del 1 al 20, más el 18-B)
 que se apoyan unos en otros — cada módulo cierra con sus propias
 conclusiones, y retoma explícitamente lo que dejó listo el módulo
 anterior:
@@ -192,8 +235,10 @@ anterior:
   grupos conocidos se separan y el efecto de meter el tipo de tarjeta
   con *one-hot*.
 - **Módulo 18 (Análisis factorial):** qué rasgos comunes hay detrás de
-  las variables. No entra en la sustentación del corte 2; va en la
-  entrega final.
+  las variables, con dos métodos (PCFA y PF): cuál infla lo común, cuál
+  reproduce mejor la cartera y cuántos clientes cambian.
+- **Módulo 18-B (MANOVA):** si los tipos de tarjeta tienen perfiles
+  distintos: ¿la diferencia es real, es grande y separa?
 - **Módulo 19 (PCA con todo el dataset):** la otra opción de la decisión
   1 — componentes principales con las 26 numéricas y con las
   categóricas codificadas — para comprobar que excluir variables no
@@ -247,6 +292,37 @@ credit <- read.csv(
   stringsAsFactors = FALSE
 )
 ```
+
+
+## Los tres casos que seguimos
+
+```{r, casos_ficha}
+# Los tres clientes que se siguen por todo el informe (ver «El informe en siete secciones»)
+casos <- c(`Caso 1` = "CC141411", `Caso 2` = "CC102772", `Caso 3` = "CC108559")
+fila_caso <- match(casos, credit$Customer_ID)
+stopifnot(!anyNA(fila_caso))
+ficha_casos <- data.frame(caso = names(casos),
+                          credit[fila_caso, c("Customer_ID", "Card_Type", "Occupation", "Age",
+                                              "Annual_Income", "Credit_Limit",
+                                              "Monthly_Transactions", "Avg_Transaction_Value",
+                                              "Payment_Ratio", "Credit_Utilization",
+                                              "Credit_Score")],
+                          row.names = NULL)
+ficha_casos
+```
+
+**Lectura:** el caso 1 tiene tarjeta `r ficha_casos$Card_Type[1]`, gana
+₹`r format(ficha_casos$Annual_Income[1], big.mark = ".")` al año y tiene
+un puntaje de `r ficha_casos$Credit_Score[1]`. El caso 2 tiene tarjeta
+`r ficha_casos$Card_Type[2]`, gana
+₹`r format(ficha_casos$Annual_Income[2], big.mark = ".")` y paga
+`r round(100 * ficha_casos$Payment_Ratio[2])` de cada 100 rupias de su
+saldo. El caso 3 tiene tarjeta `r ficha_casos$Card_Type[3]` y hace
+`r ficha_casos$Monthly_Transactions[3]` compras al mes de
+₹`r format(round(ficha_casos$Avg_Transaction_Value[3]), big.mark = ".")`
+cada una. Por ahora solo son tres filas de la base. Lo que dicen de
+ellas el resumen, el mapa y el factorial se ve en los módulos
+siguientes.
 
 ## Dimensiones de la matriz de datos ($\mathbf{X} \in \mathbb{R}^{n \times p}$)
 
@@ -5360,6 +5436,50 @@ variable extrema,
 `r format(sum(extremo_univariado & !raros), big.mark=".")` no son raros
 en la combinación.
 
+**Los tres casos en Mahalanobis.**
+
+```{r, casos_mahalanobis}
+fila_caso <- match(casos, credit$Customer_ID)
+casos_mahal <- data.frame(
+  caso = names(casos),
+  d2 = round(d2_log[fila_caso], 1),
+  corte_99 = round(qchisq(0.99, df = p_mahal), 1),
+  raro_en_la_combinacion = raros[fila_caso],
+  alguna_variable_a_mas_de_3_desv = extremo_univariado[fila_caso],
+  desviacion_mas_grande = round(apply(abs(Z_log[fila_caso, ]), 1, max), 1),
+  se_aparta_en = sapply(fila_caso, function(i) {
+    z <- Z_log[i, ]; k <- order(-abs(z))[1:2]
+    paste0(names(z)[k], " (", sprintf("%+.1f", z[k]), ")", collapse = ", ")
+  }),
+  row.names = NULL)
+casos_mahal
+# El caso 2 es el raro más lejano entre los que no tienen ninguna variable extrema
+c(caso_2_es_el_mas_lejano_de_los_invisibles =
+    d2_log[fila_caso[2]] == max(d2_log[raros & !extremo_univariado]))
+```
+
+**Lectura:** el caso 2 está a una distancia $d^2$ de
+`r coma(casos_mahal$d2[2], 1)`, muy por encima del corte de
+`r coma(casos_mahal$corte_99[1], 1)`. Aun así, ninguna de sus variables
+pasa de tres desviaciones: la más alejada está a
+`r coma(max(abs(Z_log[fila_caso[2], ])), 2)`. Varias categorías de gasto
+están cerca de ese límite por debajo (servicios
+`r coma(Z_log[fila_caso[2], "Utility_Bill_Spending"], 1)`, entretenimiento
+`r coma(Z_log[fila_caso[2], "Entertainment_Spending"], 1)`, compras en
+línea `r coma(Z_log[fila_caso[2], "Online_Shopping_Spending"], 1)`), y
+al mismo tiempo su puntaje
+(`r sprintf("%+.1f", Z_log[fila_caso[2], "Credit_Score"])`) y su valor
+por compra (`r sprintf("%+.1f", Z_log[fila_caso[2], "Avg_Transaction_Value"])`)
+están por encima del promedio. **Lo que significa:** ninguna columna,
+mirada sola, lo delata. Lo raro es la combinación: un cliente que casi
+no gasta pero compra caro y paga bien. El caso 1 también es raro
+(`r coma(casos_mahal$d2[1], 1)`) sin ninguna variable extrema. El caso
+3 queda justo por debajo del corte (`r coma(d2_log[fila_caso[3]], 2)`
+contra `r coma(qchisq(0.99, df = p_mahal), 2)`): es un cliente corriente
+para Mahalanobis. **Lo que decide:** ninguno de los tres se borra. Los
+casos 1 y 2 quedan marcados en la lista de casos raros, y
+el Módulo 17 dice qué se hace con cada uno.
+
 ```{r, raros_perfil}
 vars_perfil <- c("Annual_Income", "Credit_Limit", "Statement_Balance", "Payment_Amount",
                  "Monthly_Transactions", "Credit_Score", "Payment_Ratio", "Credit_Utilization")
@@ -6564,6 +6684,67 @@ del saldo de la lista, con
 `r round(100 * tabla_final$clientes[1] / sum(lista_puntaje))` de cada 100
 clientes.
 
+## Los tres casos en el mapa
+
+```{r, casos_mapa}
+fila_caso <- match(casos, credit$Customer_ID)
+pct_c1 <- ecdf(scores_pca[, "C1"])
+casos_pca <- data.frame(
+  caso = names(casos),
+  tarjeta = credit$Card_Type[fila_caso],
+  C1_tamano = round(scores_pca[fila_caso, "C1"], 2),
+  percentil_en_C1 = round(100 * pct_c1(scores_pca[fila_caso, "C1"])),
+  C2_riesgo = round(scores_pca[fila_caso, "C2"], 2),
+  puntaje = credit$Credit_Score[fila_caso],
+  en_el_peor_20_pct = en_riesgo[fila_caso],
+  caso_raro = raros[fila_caso],
+  zona_final = prioridad[fila_caso],
+  row.names = NULL)
+casos_pca
+```
+
+```{r, casos_mapa_plot, fig.width=7.5, fig.height=6}
+col_pri <- c("A · peor puntaje, cliente grande" = "#9B2C2C",
+             "B · peor puntaje, cliente pequeño" = "#C05621",
+             "C · sin seguimiento" = "grey80")
+plot(scores_pca[idx_mapa, "C1"], scores_pca[idx_mapa, "C2"], pch = 16, cex = 0.45, asp = 1,
+     col = adjustcolor(col_pri[prioridad[idx_mapa]], 0.6),
+     xlab = "C1 · tamaño del cliente", ylab = "C2 · riesgo",
+     main = "Los tres casos en el mapa de seguimiento")
+points(scores_pca[fila_caso, "C1"], scores_pca[fila_caso, "C2"], pch = 21, bg = "#2B6CB0",
+       col = "white", cex = 2.4, lwd = 2)
+text(scores_pca[fila_caso, "C1"], scores_pca[fila_caso, "C2"], labels = names(casos),
+     pos = 3, font = 2, cex = 0.9)
+legend("bottomright", names(col_pri), col = col_pri, pch = 16, bty = "n", cex = 0.8)
+```
+
+**Lectura:**
+
+- **Caso 1.** En la C1 está en el percentil
+  `r casos_pca$percentil_en_C1[1]`: es de los clientes más grandes de la
+  cartera. **Lo que significa:** si la Gerencia resumiera la cartera en
+  un solo número (la C1), este cliente se vería grande y no habría nada
+  en él que avisara del riesgo. Su puntaje es
+  `r casos_pca$puntaje[1]`, y está en el 20 % de peor puntaje. Es
+  exactamente el tipo de cliente que la C1 deja por fuera.
+  **Lo que decide:** con el puntaje y la C1, cae en la
+  zona `r sub(" ·.*", "", casos_pca$zona_final[1])`, la prioridad más alta:
+  llamada del gestor.
+- **Caso 2.** En la C1 está en el percentil
+  `r casos_pca$percentil_en_C1[2]` y tiene un puntaje de
+  `r casos_pca$puntaje[2]`. Como cliente pequeño y buen pagador, el mapa
+  lo deja en la
+  zona `r sub(" ·.*", "", casos_pca$zona_final[2])`, sin seguimiento.
+  **Lo que significa:** el mapa no ve lo que vio Mahalanobis.
+  **Lo que decide:** como es un caso raro fuera de la lista, va a
+  revisión de la cuenta, no a cobranza.
+- **Caso 3.** Está cerca del centro del mapa (percentil
+  `r casos_pca$percentil_en_C1[3]` en la C1, puntaje
+  `r casos_pca$puntaje[3]`), en la
+  zona `r sub(" ·.*", "", casos_pca$zona_final[3])`. Para el PCA es un
+  cliente corriente. Lo que lo distingue aparece en el factorial
+  (Módulo 18).
+
 ## Perfiles de riesgo: qué tienen en común los clientes de peor puntaje
 
 Para la Gerencia, la pregunta práctica es qué rasgos acompañan al riesgo
@@ -7079,30 +7260,293 @@ está forzado por el número de transacciones. Para leer los factores nos
 quedamos con varimax, sabiendo que la independencia es una
 simplificación.
 
+## ¿Depende del método? PCFA frente a PF
+
+Hasta aquí los factores salieron por máxima verosimilitud. La pregunta
+es si la respuesta a la Gerencia cambia con el método que separa lo
+común de lo propio. Se comparan los dos métodos de la guía:
+
+- **PCFA (factorial por componentes principales):** extrae los factores
+  de $\mathbf{R}$ con unos en la diagonal, es decir, trata a cada
+  variable como si fuera **toda común**. Las comunalidades salen
+  después, de las cargas.
+- **PF (factor principal):** pone en la diagonal una estimación de la
+  comunalidad (al principio, el $R^2$ de cada variable con las demás) e
+  itera hasta que se estabiliza. **Solo factoriza la parte común.**
+
+Los dos se corren con dos factores y varimax sobre las mismas
+`r ncol(Z_fa)` variables, y se ordenan igual que arriba: F1 es el factor
+del ticket y F2 el de las transacciones.
+
+```{r, fa_metodos}
+pcfa <- psych::principal(Z_fa, nfactors = 2, rotate = "varimax", scores = TRUE)
+pf   <- psych::fa(Z_fa, nfactors = 2, fm = "pa", rotate = "varimax", scores = "regression")
+
+# Mismo orden y signo que arriba: F2 es el factor de Monthly_Transactions
+alinear <- function(L, S, W) {
+  L <- unclass(L); k <- which.max(abs(L["Monthly_Transactions", ])); o <- c(setdiff(1:2, k), k)
+  s <- sign(colSums(L[, o]))
+  L <- sweep(L[, o], 2, s, "*"); S <- sweep(S[, o], 2, s, "*"); W <- sweep(W[, o], 2, s, "*")
+  colnames(L) <- colnames(S) <- colnames(W) <- c("F1", "F2")
+  list(cargas = L, puntajes = S, pesos = W)
+}
+m_pcfa <- alinear(pcfa$loadings, pcfa$scores, pcfa$weights)
+m_pf   <- alinear(pf$loadings, pf$scores, pf$weights)
+
+comun <- data.frame(PCFA = pcfa$communality, PF = pf$communality)
+comun$PCFA_menos_PF <- comun$PCFA - comun$PF
+round(comun[order(-comun$PCFA_menos_PF), ], 3)
+round(c(comunalidad_media_PCFA = mean(comun$PCFA),
+        comunalidad_media_PF   = mean(comun$PF),
+        variables_donde_PCFA_da_mas = sum(comun$PCFA_menos_PF > 0)), 3)
+```
+
+```{r, fa_metodos_plot, fig.width=9, fig.height=6.5}
+o_c <- order(comun$PF)
+y_c <- seq_len(nrow(comun))
+par(mar = c(4.5, 13, 3, 1))
+plot(NA, xlim = c(0, 1), ylim = range(y_c), yaxt = "n", ylab = "",
+     xlab = "comunalidad: parte de la variable que es común (el resto es propia)",
+     main = "Lo común de cada variable: PCFA frente a PF")
+axis(2, at = y_c, labels = rownames(comun)[o_c], las = 1, cex.axis = 0.75)
+abline(v = seq(0, 1, 0.2), col = "grey92")
+segments(comun$PF[o_c], y_c, comun$PCFA[o_c], y_c, col = "grey60", lwd = 3)
+points(comun$PF[o_c], y_c, pch = 19, col = "#2B6CB0", cex = 1.4)
+points(comun$PCFA[o_c], y_c, pch = 19, col = "#C05621", cex = 1.4)
+legend("bottomright", c("PF (factor principal)", "PCFA (componentes principales)"),
+       col = c("#2B6CB0", "#C05621"), pch = 19, bty = "n", cex = 0.85)
+```
+
+**Lectura:** **PCFA infla lo común.** En
+`r sum(comun$PCFA_menos_PF > 0)` de las
+`r nrow(comun)` variables, PCFA le asigna a la parte común más de lo que
+le asigna PF, y la comunalidad media sube de
+`r coma(mean(comun$PF), 2)` a `r coma(mean(comun$PCFA), 2)`. La
+diferencia más grande está en una variable con mucho de propio:
+`r rownames(comun)[which.max(comun$PCFA_menos_PF)]`, cuya parte común
+pasa de `r coma(comun$PF[which.max(comun$PCFA_menos_PF)], 2)` con PF a
+`r coma(comun$PCFA[which.max(comun$PCFA_menos_PF)], 2)` con PCFA. **Lo
+que significa para la Gerencia:** con PCFA, una parte de lo que es solo
+del cliente (cuántas cuotas tiene, cuánto compra fuera) se cuenta
+como si fuera un rasgo general de capacidad o de uso. Es la diferencia
+de método: PCFA reparte también la varianza propia, como el PCA.
+
+**La variable que es casi toda propia.** Dentro del modelo, la que menos
+comparte es `r names(which.min(pf$communality))`: con PF, solo
+`r round(100 * min(pf$communality))` de cada 100 partes de su varianza
+son comunes. Fuera del modelo, la edad es el extremo: su $R^2$ con las
+otras 20 variables es `r coma(smc["Age"], 3)`. Es **toda propia**, y por
+eso se dejó fuera del factorial al principio del módulo.
+
+**¿Cuál reproduce mejor los datos?** Los dos modelos se comparan por lo
+que dejan sin explicar de la matriz de correlaciones.
+
+```{r, fa_metodos_residuos}
+residuo_fuera <- function(L) { r <- R_fa2 - L %*% t(L); r[upper.tri(r)] }
+r_pcfa <- residuo_fuera(m_pcfa$cargas)
+r_pf   <- residuo_fuera(m_pf$cargas)
+ajuste_metodos <- data.frame(
+  metodo = c("PCFA", "PF"),
+  varianza_comun_de_cada_100 = round(100 * c(sum(m_pcfa$cargas^2), sum(m_pf$cargas^2)) / ncol(Z_fa), 1),
+  residuo_medio  = round(c(sqrt(mean(r_pcfa^2)), sqrt(mean(r_pf^2))), 3),
+  residuo_maximo = round(c(max(abs(r_pcfa)), max(abs(r_pf))), 3),
+  pares_con_residuo_mayor_0.05 = c(sum(abs(r_pcfa) > 0.05), sum(abs(r_pf) > 0.05)))
+ajuste_metodos
+```
+
+```{r, fa_metodos_residuos_plot, fig.width=9, fig.height=4.5}
+par(mfrow = c(1, 2))
+hist(r_pcfa, breaks = seq(-0.15, 0.15, 0.01), col = "#C05621", border = "white",
+     main = "PCFA", xlab = "residuo (r observado − r del modelo)", ylab = "pares de variables")
+abline(v = c(-0.05, 0.05), lty = 2)
+hist(r_pf, breaks = seq(-0.15, 0.15, 0.01), col = "#2B6CB0", border = "white",
+     main = "PF", xlab = "residuo (r observado − r del modelo)", ylab = "pares de variables")
+abline(v = c(-0.05, 0.05), lty = 2)
+```
+
+**Lectura:** **PF reproduce mejor la matriz.** Su residuo medio es
+`r coma(ajuste_metodos$residuo_medio[2], 3)`, contra
+`r coma(ajuste_metodos$residuo_medio[1], 3)` de PCFA. Los pares mal
+reproducidos (residuo mayor a 0,05) son
+`r ajuste_metodos$pares_con_residuo_mayor_0.05[2]` con PF y
+`r ajuste_metodos$pares_con_residuo_mayor_0.05[1]` con PCFA. No es una
+casualidad: al inflar lo común, PCFA exagera algunas correlaciones. Por
+eso declara más varianza común
+(`r coma(ajuste_metodos$varianza_comun_de_cada_100[1], 1)` de cada 100,
+contra `r coma(ajuste_metodos$varianza_comun_de_cada_100[2], 1)` de PF)
+y aun así reproduce peor las relaciones entre variables.
+
+**¿Cambian los nombres?**
+
+```{r, fa_metodos_cargas}
+data.frame(F1_PCFA = m_pcfa$cargas[, "F1"], F1_PF = m_pf$cargas[, "F1"],
+           F2_PCFA = m_pcfa$cargas[, "F2"], F2_PF = m_pf$cargas[, "F2"]) |> round(2)
+c(cor_cargas_F1 = round(cor(m_pcfa$cargas[, "F1"], m_pf$cargas[, "F1"]), 3),
+  cor_cargas_F2 = round(cor(m_pcfa$cargas[, "F2"], m_pf$cargas[, "F2"]), 3))
+```
+
+**Lectura:** no. Con los dos métodos, F1 lo definen el ticket, el cupo y
+el ingreso, y F2 lo definen las transacciones. Las cargas de los dos
+métodos se correlacionan `r coma(cor(m_pcfa$cargas[, "F1"], m_pf$cargas[, "F1"]), 2)`
+en F1 y `r coma(cor(m_pcfa$cargas[, "F2"], m_pf$cargas[, "F2"]), 2)` en
+F2. **Los nombres se sostienen con los dos métodos: F1 = capacidad
+(cuánto por vez) y F2 = frecuencia (cuántas veces).** Lo que sí cambia
+es quién queda arriba en cada factor.
+
+**¿Cuántos clientes cambian?** La Gerencia usaría el factor de capacidad
+para decidir a quién subir el cupo, por ejemplo con el 20 % más alto.
+Esa lista se hace con cada método y se cuentan los clientes que no
+coinciden.
+
+```{r, fa_metodos_casos}
+alto20 <- function(v) v >= quantile(v, 0.8)
+cambio_metodo <- t(sapply(c("F1", "F2"), function(f) {
+  a <- alto20(m_pcfa$puntajes[, f]); b <- alto20(m_pf$puntajes[, f])
+  c(correlacion_de_puntajes = round(cor(m_pcfa$puntajes[, f], m_pf$puntajes[, f]), 3),
+    clientes_en_la_lista = sum(b),
+    con_PF_y_no_con_PCFA = sum(b & !a),
+    con_PCFA_y_no_con_PF = sum(a & !b),
+    de_cada_100_de_la_lista_cambian = round(100 * sum(b & !a) / sum(b), 1))
+}))
+cambio_metodo
+
+# ¿Por qué? Los pesos con que cada método arma el puntaje de capacidad (F1)
+round(data.frame(peso_F1_PCFA = m_pcfa$pesos[, "F1"], peso_F1_PF = m_pf$pesos[, "F1"]), 3)
+
+# ¿Y la máxima verosimilitud usada arriba? Sus puntajes frente a los de PF
+c(F1_ML_vs_PF = round(cor(scores_fa[, "F1"], m_pf$puntajes[, "F1"]), 3),
+  F2_ML_vs_PF = round(cor(scores_fa[, "F2"], m_pf$puntajes[, "F2"]), 3))
+```
+
+**Lectura:** los puntajes de capacidad de los dos métodos se
+correlacionan
+`r coma(cambio_metodo["F1", "correlacion_de_puntajes"], 2)`, que parece
+casi lo mismo. Pero de los
+`r format(cambio_metodo["F1", "clientes_en_la_lista"], big.mark = ".")`
+clientes del 20 % de mayor capacidad según PF,
+**`r format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = ".")`
+no estarían en la lista de PCFA**
+(`r coma(cambio_metodo["F1", "de_cada_100_de_la_lista_cambian"], 1)` de
+cada 100). En frecuencia cambian
+`r format(cambio_metodo["F2", "con_PF_y_no_con_PCFA"], big.mark = ".")`.
+La razón está en los pesos. PF arma la capacidad casi solo con lo común
+(el ticket pesa `r coma(m_pf$pesos["Avg_Transaction_Value", "F1"], 2)` y
+el cupo `r coma(m_pf$pesos["Credit_Limit", "F1"], 2)`). PCFA reparte el
+peso entre todas las variables y le resta por las transacciones
+(`r coma(m_pcfa$pesos["Monthly_Transactions", "F1"], 2)`). **Lo que
+significa:** dos clientes con el mismo ticket quedan en listas distintas
+según cuántas veces compren, y eso viene del método, no del cliente.
+
+```{r, fa_metodos_tres_casos}
+fila_caso <- match(casos, credit$Customer_ID)
+casos_fa <- data.frame(
+  caso = names(casos),
+  F1_PCFA = round(m_pcfa$puntajes[fila_caso, "F1"], 2),
+  corte_20_pct_PCFA = round(quantile(m_pcfa$puntajes[, "F1"], 0.8), 2),
+  F1_PF = round(m_pf$puntajes[fila_caso, "F1"], 2),
+  corte_20_pct_PF = round(quantile(m_pf$puntajes[, "F1"], 0.8), 2),
+  en_la_lista_PCFA = alto20(m_pcfa$puntajes[, "F1"])[fila_caso],
+  en_la_lista_PF = alto20(m_pf$puntajes[, "F1"])[fila_caso],
+  row.names = NULL)
+casos_fa
+# El caso 3, en desviaciones de la cartera, en las variables que más pesan
+round(Z_fa[fila_caso[3], c("Avg_Transaction_Value", "Credit_Limit", "Annual_Income",
+                           "Monthly_Transactions", "EMI_Count")], 2)
+```
+
+**Los tres casos en el factorial.** **Caso 3:** su ticket está
+`r coma(Z_fa[fila_caso[3], "Avg_Transaction_Value"], 1)` desviaciones
+por encima del promedio, y su número de compras
+`r coma(abs(Z_fa[fila_caso[3], "Monthly_Transactions"]), 1)` por debajo.
+Compra poco, pero caro. Con PF su capacidad es
+`r coma(casos_fa$F1_PF[3], 2)`, por encima del corte
+(`r coma(casos_fa$corte_20_pct_PF[1], 2)`), y entra a la lista. Con PCFA
+es `r coma(casos_fa$F1_PCFA[3], 2)` y no entra. **Es el mismo cliente:
+la decisión de cupo depende del método.** **Caso 1:** con PF queda
+`r ifelse(casos_fa$en_la_lista_PF[1], "dentro", "fuera")` de la lista
+de capacidad y con PCFA queda
+`r ifelse(casos_fa$en_la_lista_PCFA[1], "dentro", "fuera")`. Con
+ninguno de los dos métodos el factor ve su puntaje de
+`r credit$Credit_Score[fila_caso[1]]`. **Caso 2:** con PF su capacidad
+es `r coma(casos_fa$F1_PF[2], 2)` y con PCFA
+`r coma(casos_fa$F1_PCFA[2], 2)`: con PF queda
+`r ifelse(casos_fa$en_la_lista_PF[2], "**dentro** del 20 % de mayor capacidad", "fuera del 20 % de mayor capacidad")`,
+aunque es Basic y en tamaño (C1) solo supera a
+`r casos_pca$percentil_en_C1[2]` de cada 100 clientes. **Esto es un
+defecto del puntaje, no un hallazgo.** Los puntajes de regresión de PF
+le dan un peso muy grande al ticket
+(`r coma(m_pf$pesos["Avg_Transaction_Value", "F1"], 2)`) y pesos
+**negativos** a las categorías de gasto (por ejemplo, servicios
+`r coma(m_pf$pesos["Utility_Bill_Spending", "F1"], 2)`), porque las
+categorías repiten información del ticket y del cupo. Para un cliente
+corriente eso no importa. El caso 2 tiene el ticket por encima del
+promedio y varias categorías de gasto cerca de tres desviaciones por
+debajo, así que los pesos negativos multiplicados por valores negativos
+**suman** capacidad. **Lo que decide:** el puntaje de capacidad no se
+usa para los casos raros de Mahalanobis; esos clientes van a revisión
+de la cuenta (sección «Lo que no sabemos todavía», punto 4).
+
+**Decisión: usamos PF.** Por tres razones, en el orden de la pregunta de
+la Gerencia:
+
+1.  **La pregunta es qué comparten los clientes**, para decidir el cupo
+    por capacidad, y no qué tiene cada uno de particular. PF separa lo
+    común de lo propio; PCFA mezcla lo propio en lo común (comunalidad
+    media `r coma(mean(comun$PCFA), 2)` contra
+    `r coma(mean(comun$PF), 2)`).
+2.  **PF reproduce mejor la cartera:** residuo medio
+    `r coma(ajuste_metodos$residuo_medio[2], 3)` contra
+    `r coma(ajuste_metodos$residuo_medio[1], 3)`.
+3.  **El método cambia la lista**
+    (`r format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = ".")`
+    clientes en el 20 % de capacidad). Por eso hay que escoger uno y
+    decirlo, y PF no premia ni castiga al cliente por la parte de su
+    gasto que es solo suya.
+
+**¿Y la máxima verosimilitud de arriba?** Con ella se escogió el número
+de factores y se leyeron las cargas. Esa lectura se sostiene con PF: las
+cargas de ML y de PF se correlacionan
+`r coma(cor(m_pf$cargas[, "F1"], cargas[, "F1"]), 2)` en capacidad y
+`r coma(cor(m_pf$cargas[, "F2"], cargas[, "F2"]), 2)` en frecuencia.
+Los **puntajes** de cada cliente, en cambio, no son intercambiables: los
+de ML y PF se correlacionan
+`r coma(cor(scores_fa[, "F1"], m_pf$puntajes[, "F1"]), 2)` en capacidad,
+menos que PCFA y PF, y ya vimos que una correlación así mueve más de mil
+clientes de lista. Por eso, **de aquí en adelante (factores frente al
+PCA, MANOVA y recomendación) todos los puntajes factoriales son los de
+PF.**
+
+**Advertencia de nombres:** los nombres no cambian entre métodos
+(capacidad y frecuencia con los dos), pero el puntaje de capacidad de
+un cliente sí. Si la Gerencia recibe una lista hecha con PCFA, no es la
+misma lista que la de este informe.
+
 ## Los factores frente a las componentes, y la pregunta del riesgo
 
-Con los puntajes factoriales de cada cliente se puede comparar con el
-PCA y volver a la pregunta de la Gerencia.
+Con los puntajes factoriales de cada cliente (los de PF, el método
+escogido) se puede comparar con el PCA y volver a la pregunta de la
+Gerencia.
 
 ```{r, fa_vs_pca}
-round(cor(scores_fa, cbind(scores_pca,
+scores_pf <- m_pf$puntajes             # el método escogido
+round(cor(scores_pf, cbind(scores_pca,
                            Credit_Score = credit$Credit_Score,
                            Payment_Ratio = credit$Payment_Ratio,
                            Credit_Utilization = credit$Credit_Utilization)), 3)
 
 # ¿C1 es la suma de los dos factores?
-c(R2_de_C1_con_F1_y_F2 = round(summary(lm(scores_pca[, "C1"] ~ scores_fa))$r.squared, 3))
+c(R2_de_C1_con_F1_y_F2 = round(summary(lm(scores_pca[, "C1"] ~ scores_pf))$r.squared, 3))
 
 # El mismo costo del Módulo 16: el 20 % más alto de cada factor, ¿a cuántos en riesgo encuentra?
 c(clientes_en_riesgo = sum(en_riesgo),
-  F1_los_encuentra = sum(en_riesgo & seleccion(scores_fa[, "F1"])),
-  F2_los_encuentra = sum(en_riesgo & seleccion(scores_fa[, "F2"])))
+  F1_los_encuentra = sum(en_riesgo & seleccion(scores_pf[, "F1"])),
+  F2_los_encuentra = sum(en_riesgo & seleccion(scores_pf[, "F2"])))
 ```
 
 **Lectura:**
 
 - **C1 es la suma de los dos factores.** F1 y F2 explican el
-  `r round(100 * summary(lm(scores_pca[, "C1"] ~ scores_fa))$r.squared)`
+  `r round(100 * summary(lm(scores_pca[, "C1"] ~ scores_pf))$r.squared)`
   % de la C1 del PCA. Lo que el PCA llamó "tamaño" el análisis factorial
   lo separa en dos rasgos: **cuánto gasta el cliente cada vez** y
   **cuántas veces usa la tarjeta**. Para la Gerencia la distinción es
@@ -7112,8 +7556,8 @@ c(clientes_en_riesgo = sum(en_riesgo),
 - **Ningún factor ve el riesgo.** Su correlación con `Credit_Score`, con
   la proporción pagada y con el uso del cupo es prácticamente cero, y el
   20 % más alto de cada factor encuentra a
-  `r sum(en_riesgo & seleccion(scores_fa[, "F1"]))` y
-  `r sum(en_riesgo & seleccion(scores_fa[, "F2"]))` de los
+  `r sum(en_riesgo & seleccion(scores_pf[, "F1"]))` y
+  `r sum(en_riesgo & seleccion(scores_pf[, "F2"]))` de los
   `r format(sum(en_riesgo), big.mark = ".")` clientes de peor puntaje:
   lo mismo que el azar, igual que C1 en el Módulo 16.
 
@@ -7162,7 +7606,8 @@ proporción pagada y el uso del cupo.
     `r round(smc["Credit_Score"], 2)` a la vez: depende de la
     **diferencia** entre pago y saldo, un contraste que ningún factor
     común puede producir.
-3.  Con dos factores (varimax, máxima verosimilitud) las `r ncol(Z_fa)`
+3.  Con dos factores (varimax; se escogieron y leyeron con máxima
+    verosimilitud y se confirman con PF) las `r ncol(Z_fa)`
     variables restantes se explican en
     `r round(100 * sum(cargas^2) / ncol(Z_fa))` de cada 100 partes: **F1
     = capacidad (cuánto por vez)** y **F2 = frecuencia (cuántas
@@ -7172,6 +7617,256 @@ proporción pagada y el uso del cupo.
     riesgo no es un rasgo latente de la cartera: la C2 del Módulo 16 es,
     en lo esencial, el propio `Credit_Score`, y así hay que leer el eje
     de riesgo del mapa del Módulo 17.
+5.  **El método importa para la lista, no para los nombres.** PCFA
+    infla lo común (comunalidad media `r coma(mean(comun$PCFA), 2)`
+    contra `r coma(mean(comun$PF), 2)` de PF) y reproduce peor la matriz
+    (residuo medio `r coma(ajuste_metodos$residuo_medio[1], 3)` contra
+    `r coma(ajuste_metodos$residuo_medio[2], 3)`). Los dos dan los mismos
+    dos factores, pero
+    `r format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = ".")`
+    clientes cambian en el 20 % de mayor capacidad. Usamos **PF**.
+
+------------------------------------------------------------------------
+
+# Módulo 18-B: ¿Los Grupos Son Distintos? MANOVA por Tipo de Tarjeta
+
+**El grupo que le importa a la Gerencia es el tipo de tarjeta.** El banco
+asciende de Basic a Silver, Gold, Platinum y Signature según el ingreso,
+y la creencia que ponemos a prueba dice que una tarjeta más alta es un
+cliente más seguro. El mapa del Módulo 17 ya sugirió que la tarjeta
+separa en tamaño y no en riesgo. Aquí se pone a prueba con todas las
+variables a la vez, con tres preguntas: **¿la diferencia es real?, ¿es
+grande?, ¿separa a los clientes?**
+
+**Qué variables se comparan.** Dos del dinero y tres del riesgo, todas
+estandarizadas para que pesen igual:
+
+- **Capacidad** y **frecuencia**, los dos factores de PF (Módulo 18).
+- **Puntaje** (`Credit_Score`), **proporción pagada** (`Payment_Ratio`)
+  y **uso del cupo** (`Credit_Utilization`).
+
+Una ANOVA por variable haría cinco pruebas y no vería cómo se mueven
+juntas. La MANOVA compara los cinco promedios de cada tarjeta a la vez.
+Contrasta $H_0: \boldsymbol\mu_{\text{Basic}} = \dots =
+\boldsymbol\mu_{\text{Signature}}$, con base en dos matrices: lo que
+varía **entre** tarjetas ($\mathbf{H}$) y lo que varía **dentro** de
+cada una ($\mathbf{E}$).
+
+```{r, manova_datos}
+tarjeta_m <- factor(credit$Card_Type, levels = orden_tarjeta)
+Y_m <- cbind(capacidad    = m_pf$puntajes[, "F1"],
+             frecuencia   = m_pf$puntajes[, "F2"],
+             puntaje      = as.numeric(scale(credit$Credit_Score)),
+             pago         = as.numeric(scale(credit$Payment_Ratio)),
+             uso_del_cupo = as.numeric(scale(credit$Credit_Utilization)))
+table(tarjeta_m)
+
+# Promedios de cada tarjeta, en desviaciones de la cartera
+medias_m <- apply(Y_m, 2, function(v) tapply(v, tarjeta_m, mean))
+round(medias_m, 2)
+```
+
+```{r, manova_perfiles_plot, fig.width=9, fig.height=5.5}
+col_tar <- c("#A0AEC0", "#718096", "#D69E2E", "#4A5568", "#1A202C")
+matplot(t(medias_m), type = "b", pch = 19, lty = 1, lwd = 2, col = col_tar, xaxt = "n",
+        ylab = "promedio del grupo (en desviaciones)", xlab = "",
+        main = "Perfil promedio de cada tarjeta: se separan en dinero, no en riesgo")
+axis(1, at = 1:5, labels = c("capacidad", "frecuencia", "puntaje", "pago", "uso del cupo"))
+abline(h = 0, lty = 3); abline(v = 2.5, lty = 2, col = "grey60")
+legend("topright", orden_tarjeta, col = col_tar, pch = 19, lwd = 2, bty = "n", cex = 0.85)
+```
+
+## ¿Es real?
+
+```{r, manova_prueba}
+fit_m <- manova(Y_m ~ tarjeta_m)
+prueba_pillai <- summary(fit_m, test = "Pillai")
+prueba_wilks  <- summary(fit_m, test = "Wilks")
+prueba_pillai
+prueba_wilks
+```
+
+**Lectura:** la Pillai es
+`r coma(prueba_pillai$stats[1, "Pillai"], 3)` y la Lambda de Wilks es
+`r coma(prueba_wilks$stats[1, "Wilks"], 3)`, con un valor $p$ que R
+redondea a cero. **La diferencia entre tarjetas es real.** Pero con
+`r format(nrow(Y_m), big.mark = ".")` clientes, cualquier diferencia,
+por pequeña que sea, sale significativa (Módulo 14). El valor $p$ solo
+dice que los cinco promedios no son idénticos. **No dice en qué
+variables difieren, ni cuánto**, y por eso no basta para decidir. Se usa
+Pillai como prueba principal porque es la más robusta cuando las
+covarianzas de los grupos no son iguales, y con cinco grupos de tamaños
+tan distintos (de `r format(min(table(tarjeta_m)), big.mark = ".")` a
+`r format(max(table(tarjeta_m)), big.mark = ".")` clientes) no
+conviene suponerlo.
+
+## ¿Es grande?
+
+El tamaño del efecto multivariado es $\eta^2 = 1 - \Lambda$: la parte
+de la variación de los cinco promedios que se debe a la tarjeta. Para
+saber **dónde** está, se calcula también el $\eta^2$ de cada variable
+(la parte de su varianza que explica la tarjeta).
+
+```{r, manova_tamano}
+eta2_multi <- 1 - prueba_wilks$stats[1, "Wilks"]
+eta2_var <- sapply(colnames(Y_m), function(v) {
+  a <- anova(lm(Y_m[, v] ~ tarjeta_m)); a[1, "Sum Sq"] / sum(a[, "Sum Sq"])
+})
+round(c(eta2_multivariado = eta2_multi), 3)
+round(eta2_var, 4)
+```
+
+```{r, manova_tamano_plot, fig.width=8, fig.height=4.2}
+par(mar = c(4.5, 8, 3, 1))
+barplot(rev(100 * eta2_var), horiz = TRUE, las = 1, border = NA, xlim = c(0, 100),
+        col = rev(c("#2B6CB0", "#2B6CB0", "#9B2C2C", "#9B2C2C", "#9B2C2C")),
+        xlab = "de cada 100 partes de la variación, cuántas explica la tarjeta",
+        main = "¿Qué tanto explica la tarjeta de cada variable?")
+text(rev(100 * eta2_var), seq(0.7, by = 1.2, length.out = 5),
+     labels = coma(rev(100 * eta2_var), 1), pos = 4, cex = 0.85)
+```
+
+**Lectura:** el efecto es grande. $\eta^2$ multivariado es
+`r coma(eta2_multi, 2)`, pero **está todo en el dinero**. La tarjeta
+explica `r round(100 * eta2_var["capacidad"])` de cada 100 partes de la
+variación de la capacidad y `r round(100 * eta2_var["frecuencia"])` de
+la frecuencia. En el riesgo explica
+`r coma(100 * eta2_var["puntaje"], 1)` de cada 100 partes del puntaje,
+`r coma(100 * eta2_var["pago"], 2)` de la proporción pagada y
+`r coma(100 * eta2_var["uso_del_cupo"], 2)` del uso del cupo: nada.
+**Lo que significa:** la tarjeta dice cuánto gasta el cliente, no cómo
+paga. Las diferencias de puntaje entre tarjetas son reales para la
+prueba pero tienen un tamaño práctico nulo. Por ejemplo, la distancia
+entre Signature y Basic es
+`r coma(medias_m["Signature", "puntaje"] - medias_m["Basic", "puntaje"], 2)`
+desviaciones, unos
+`r round((medias_m["Signature", "puntaje"] - medias_m["Basic", "puntaje"]) * sd(credit$Credit_Score))`
+puntos.
+
+## ¿Separa?
+
+Que los promedios difieran no quiere decir que se pueda saber la
+tarjeta de un cliente a partir de su ficha. Para eso se usa el
+**discriminante lineal** (LDA), que busca la combinación de las cinco
+variables que mejor separa a las tarjetas. La pregunta es cuántos
+clientes clasifica bien. La clasificación es **por validación cruzada**:
+cada cliente se clasifica con un modelo que no lo vio. Se compara con
+el azar informado, que es poner a todos en la tarjeta más común.
+
+```{r, manova_separa}
+lda_todo   <- MASS::lda(Y_m, tarjeta_m, CV = TRUE)
+lda_dinero <- MASS::lda(Y_m[, c("capacidad", "frecuencia")], tarjeta_m, CV = TRUE)
+lda_riesgo <- MASS::lda(Y_m[, c("puntaje", "pago", "uso_del_cupo")], tarjeta_m, CV = TRUE)
+acierto <- c(azar_informado = max(prop.table(table(tarjeta_m))),
+             cinco_variables = mean(lda_todo$class == tarjeta_m),
+             solo_dinero = mean(lda_dinero$class == tarjeta_m),
+             solo_riesgo = mean(lda_riesgo$class == tarjeta_m))
+round(100 * acierto, 1)
+
+# ¿Con qué tarjeta se confunde cada una? (filas: la real; columnas: la que asigna el LDA)
+table(real = tarjeta_m, asignada = lda_todo$class)
+```
+
+```{r, manova_separa_plot, fig.width=10, fig.height=4.5}
+par(mfrow = c(1, 2), mar = c(4.5, 6, 3, 1))
+boxplot(Y_m[, "capacidad"] ~ tarjeta_m, horizontal = TRUE, las = 1, col = col_tar,
+        outline = FALSE, xlab = "capacidad (factor PF, en desviaciones)", ylab = "",
+        main = "Capacidad: los grupos se separan")
+boxplot(credit$Credit_Score ~ tarjeta_m, horizontal = TRUE, las = 1, col = col_tar,
+        outline = FALSE, xlab = "Credit_Score", ylab = "",
+        main = "Puntaje: las cajas se montan")
+```
+
+**Lectura:** con las cinco variables, el LDA acierta la tarjeta de
+`r round(100 * acierto["cinco_variables"])` de cada 100 clientes. El
+azar informado acierta `r round(100 * acierto["azar_informado"])`. **Los
+grupos se separan, pero no del todo:** cada tarjeta se confunde con sus
+vecinas (Gold con Silver y Platinum), nunca con las lejanas. Toda la
+separación viene del dinero: solo con capacidad y frecuencia acierta
+`r round(100 * acierto["solo_dinero"])` de cada 100, y solo con las tres
+variables del riesgo acierta `r round(100 * acierto["solo_riesgo"])`,
+**lo mismo que el azar**. En el gráfico, las cajas de capacidad suben de
+tarjeta en tarjeta y las del puntaje quedan una encima de la otra.
+
+## ¿Qué viaja con el grupo?
+
+La variable que acompaña a la tarjeta es el **ingreso**. No entró a la
+MANOVA, pero va con ella de la mano:
+
+```{r, manova_viaja}
+eta2_ingreso <- {a <- anova(lm(log(credit$Annual_Income) ~ tarjeta_m)); a[1, 2] / sum(a[, 2])}
+eta2_cupo    <- {a <- anova(lm(log(credit$Credit_Limit) ~ tarjeta_m)); a[1, 2] / sum(a[, 2])}
+round(c(eta2_log_ingreso = eta2_ingreso, eta2_log_cupo = eta2_cupo), 3)
+ingreso_mediano <- tapply(credit$Annual_Income, tarjeta_m, median)
+format(round(ingreso_mediano), big.mark = ".")
+```
+
+**Lectura:** la tarjeta explica `r round(100 * eta2_ingreso)` de cada
+100 partes de la variación del ingreso (en logaritmo) y
+`r round(100 * eta2_cupo)` del cupo. El ingreso mediano va de
+₹`r format(round(ingreso_mediano["Basic"]), big.mark = ".")` en Basic a
+₹`r format(round(ingreso_mediano["Signature"]), big.mark = ".")` en
+Signature, unas
+`r round(ingreso_mediano["Signature"] / ingreso_mediano["Basic"])` veces
+más. **La tarjeta es, en lo esencial, el ingreso con otro nombre.** Por
+eso se separa en capacidad y no en riesgo: el Módulo 7 ya había
+mostrado que el ingreso no se correlaciona con el puntaje.
+
+## Los tres casos en la MANOVA
+
+```{r, manova_casos}
+fila_caso <- match(casos, credit$Customer_ID)
+casos_manova <- data.frame(caso = names(casos),
+           tarjeta_real = tarjeta_m[fila_caso],
+           tarjeta_que_asigna_el_LDA = lda_todo$class[fila_caso],
+           prob_de_su_tarjeta = round(lda_todo$posterior[cbind(fila_caso, as.integer(tarjeta_m[fila_caso]))], 2),
+           puntaje = credit$Credit_Score[fila_caso],
+           row.names = NULL)
+casos_manova
+```
+
+**Lectura:** el LDA acierta la tarjeta de
+`r sum(as.character(casos_manova$tarjeta_real) == as.character(casos_manova$tarjeta_que_asigna_el_LDA))`
+de los tres casos. Al caso 1 (`r casos_manova$tarjeta_real[1]`) le
+asigna `r casos_manova$tarjeta_que_asigna_el_LDA[1]`, al caso 2
+(`r casos_manova$tarjeta_real[2]`) le asigna
+`r casos_manova$tarjeta_que_asigna_el_LDA[2]` y al caso 3
+(`r casos_manova$tarjeta_real[3]`) le asigna
+`r casos_manova$tarjeta_que_asigna_el_LDA[3]`. **Lo que significa:**
+cuando falla, falla hacia una tarjeta vecina en la escalera del dinero,
+como en la tabla de confusión, y el puntaje no interviene. El caso 1,
+con un puntaje de `r credit$Credit_Score[fila_caso[1]]`, queda entre
+las tarjetas más altas igual que cualquier cliente grande. Mirar la
+tarjeta es mirar el tamaño del cliente.
+
+## Decisión para la Gerencia
+
+**Qué veo:** la tarjeta separa a los clientes en capacidad
+($\eta^2$ de `r coma(eta2_var["capacidad"], 2)`) y no en riesgo
+($\eta^2$ del puntaje de `r coma(eta2_var["puntaje"], 3)`; con las
+variables de riesgo el LDA acierta como el azar). **Qué significa:**
+ascender de tarjeta es reconocer ingreso, no buen comportamiento de
+pago. En cada tarjeta hay clientes de puntaje bajo en la misma
+proporción. **Qué decide:** la tarjeta **no** se usa como filtro de
+riesgo. Para subir el cupo o ascender de tarjeta se mira el puntaje, y
+la tarjeta (o el factor de capacidad) se usa solo para ordenar por el
+dinero en juego.
+
+## Conclusión del módulo
+
+1.  **¿Es real?** Sí (Pillai `r coma(prueba_pillai$stats[1, "Pillai"], 2)`),
+    pero con `r format(nrow(Y_m), big.mark = ".")` clientes eso solo dice
+    que los promedios no son idénticos.
+2.  **¿Es grande?** En el dinero, sí ($\eta^2$ de
+    `r coma(eta2_var["capacidad"], 2)` en capacidad). En el riesgo, no
+    (menos de `r ceiling(100 * max(eta2_var[c("puntaje", "pago", "uso_del_cupo")]))`
+    de cada 100 partes).
+3.  **¿Separa?** A medias, y solo por el dinero: el LDA acierta
+    `r round(100 * acierto["cinco_variables"])` de cada 100 (azar
+    `r round(100 * acierto["azar_informado"])`), y solo con el riesgo,
+    `r round(100 * acierto["solo_riesgo"])`.
+4.  **Viaja con el grupo:** el ingreso ($\eta^2$ de
+    `r coma(eta2_ingreso, 2)`).
 
 ------------------------------------------------------------------------
 
@@ -8579,7 +9274,7 @@ su inventario completo, con las URL y los problemas de calidad, está en
 ## Lectura y limpieza de las fuentes reales
 
 ```{r, real_lectura}
-dir_real <- "../dataReal"
+dir_real <- "../dataReal/bronze"   # las fuentes crudas viven en dataReal/bronze (ver dataReal/README.md)
 
 # --- RBI: tarjetas, mes a mes (2022 en adelante; montos en ₹ miles) ---
 rbi <- read.csv(file.path(dir_real, "rbi_card_stats/bankwise_atm_pos_card_statistics_2022_onwards.csv"))
@@ -8914,6 +9609,157 @@ perpendiculares en el mapa.
 
 ------------------------------------------------------------------------
 
+# Lo que no sabemos todavía
+
+Lo decimos con la misma seguridad que los hallazgos. Cada límite es de
+**esta** base y dice qué haría falta para cerrarlo.
+
+1.  **No sabemos quién cae en mora.** La base no tiene ninguna variable
+    de mora ni de castigo. Usamos el `Credit_Score` como aproximación
+    del riesgo, y ese puntaje está explicado en un
+    `r round(100 * r2_ratios)` % por dos columnas de la misma base, la
+    proporción pagada y el uso del cupo (Módulo 19). Por eso no podemos
+    comprobar que los clientes de la zona A caigan en mora más que los
+    demás. Solo sabemos que tienen peor puntaje. **Lo que falta:** el
+    historial de mora de los mismos clientes, de 6 a 12 meses después.
+2.  **No sabemos causas.** Todo lo que encontramos son asociaciones en
+    una foto de un solo momento. Que los avances en efectivo vayan con
+    el riesgo no dice que lo causen: puede ser que quien está en apuros
+    pida avances. Que la tarjeta vaya con el ingreso
+    ($\eta^2$ = `r coma(eta2_ingreso, 2)`) refleja una regla del banco,
+    no algo que la tarjeta produzca en el cliente.
+3.  **No sabemos si las cifras valen para un banco real.** La cartera
+    es simulada. Frente a las cifras del RBI, gasta unas
+    `r round(comp_real$veces_sintetico_sobre_real[1])` veces más y debe
+    unas `r round(comp_real$veces_sintetico_sobre_real[5])` veces más
+    que una tarjeta real de India (Módulo 20). En los datos reales, a
+    más cupo hay menos utilización. En esta base esa relación no
+    aparece. Los conteos (`r format(sum(lista_puntaje), big.mark = ".")`
+    clientes, ₹`r format(round(sum(saldo[lista_puntaje]) / 1e6), big.mark = ".")`
+    millones) son de esta cartera. Lo que se lleva a un banco real es el
+    método: cortes relativos que se recalculan.
+4.  **Hay casos a los que el resumen no se les aplica bien.** Los
+    `r format(sum(raros), big.mark = ".")` casos raros de Mahalanobis
+    rompen la estructura común que resumen el mapa y el factorial. El
+    caso 2 lo muestra: el mapa lo deja sin seguimiento y su puntaje de
+    capacidad cambia de `r coma(casos_fa$F1_PCFA[2], 2)` a
+    `r coma(casos_fa$F1_PF[2], 2)` según el método. Para ellos, la
+    recomendación es revisar la cuenta a mano, no aplicarles la regla.
+5.  **Faltan variables que la Gerencia sí tendría.** La base no tiene la
+    deuda del cliente con otros bancos (buró), el ingreso verificado ni
+    la historia mes a mes de pagos. Tampoco pudimos conseguir los
+    microdatos de empleo e ingreso de India (PLFS), que exigen registro.
+    Con ellos se podría saber si el ingreso declarado es creíble.
+
+# Lo que le recomendamos
+
+Tres decisiones. Cada una se lee en tres frases (qué vemos · qué
+significa · qué decidir), y cada una tiene la cifra que la sostiene.
+
+```{r, recomendaciones_cifras}
+recomendacion <- data.frame(
+  decision = c("1 · Quién entra al seguimiento: el puntaje",
+               "2 · En qué orden: primero los grandes (zona A)",
+               "3 · La tarjeta no es un filtro de riesgo; el cupo se decide con PF"),
+  cifra = c(sprintf("%s clientes (%s %% de la cartera) con %s puntos o menos deben el %s %% del saldo; la C1 sola deja escapar %s de los %s de peor puntaje",
+                    format(sum(lista_puntaje), big.mark = "."), coma(100 * mean(lista_puntaje), 1),
+                    floor(corte_puntaje), coma(100 * sum(saldo[lista_puntaje]) / sum(saldo), 1),
+                    format(costo$se_le_escapan[1], big.mark = "."), format(sum(en_riesgo), big.mark = ".")),
+            sprintf("La zona A tiene %s clientes (%s de cada 100 de la lista) y %s de cada 100 rupias del saldo de la lista",
+                    format(tabla_final$clientes[1], big.mark = "."),
+                    round(100 * tabla_final$clientes[1] / sum(lista_puntaje)),
+                    coma(tabla_final$de_cada_100_del_saldo_de_la_lista[1], 1)),
+            sprintf("La tarjeta explica %s %% del puntaje y %s %% de la capacidad; con las variables de riesgo el LDA acierta la tarjeta como el azar (%s %% frente a %s %%); PCFA cambiaría %s clientes de la lista de capacidad",
+                    coma(100 * eta2_var["puntaje"], 1), round(100 * eta2_var["capacidad"]),
+                    round(100 * acierto["solo_riesgo"]), round(100 * acierto["azar_informado"]),
+                    format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = "."))))
+recomendacion
+```
+
+## 1 · Que el puntaje decida quién entra al seguimiento
+
+**Qué vemos:** con un corte de `r floor(corte_puntaje)` puntos o menos
+(una desviación bajo el promedio) entran
+`r format(sum(lista_puntaje), big.mark = ".")` clientes, que deben el
+**`r coma(100 * sum(saldo[lista_puntaje]) / sum(saldo), 1)` %** del saldo
+de la cartera. El tamaño del cliente (C1) no los ve: ordenando por C1
+se escapan `r format(costo$se_le_escapan[1], big.mark = ".")` de los
+`r format(sum(en_riesgo), big.mark = ".")` de peor puntaje.
+**Qué significa:** «más rico, más seguro» no se cumple en esta cartera.
+El riesgo va por un eje distinto del dinero. **Qué decidir:** la entrada
+al seguimiento se decide por el puntaje, cada mes. Ni el ingreso ni la
+tarjeta sirven para eximir a nadie.
+
+## 2 · Que el tamaño decida el orden: primero la zona A
+
+**Qué vemos:** dentro de la lista, los clientes grandes (zona A,
+`r format(tabla_final$clientes[1], big.mark = ".")` clientes) son
+`r round(100 * tabla_final$clientes[1] / sum(lista_puntaje))` de cada 100
+pero concentran
+**`r coma(tabla_final$de_cada_100_del_saldo_de_la_lista[1], 1)` de cada 100
+rupias** del saldo de la lista. **Qué significa:** con los mismos
+gestores, empezar por la zona A cubre la mayor parte del dinero en
+juego. El caso 1 (Signature, puntaje
+`r credit$Credit_Score[fila_caso[1]]`) es un cliente típico de esa zona.
+**Qué decidir:** llamada del gestor para la zona A, mensajes para la B
+(`r format(tabla_final$clientes[2], big.mark = ".")` clientes), y
+revisión de la cuenta para los
+`r format(sum(raros & !lista_puntaje), big.mark = ".")` casos raros que
+quedan fuera de la lista, como el caso 2.
+
+## 3 · Que la tarjeta no sea un filtro de riesgo, y que el cupo se decida con PF
+
+**Qué vemos:** la tarjeta explica
+`r round(100 * eta2_var["capacidad"])` de cada 100 partes de la capacidad
+y solo **`r coma(100 * eta2_var["puntaje"], 1)` de cada 100** del puntaje.
+Con las variables de riesgo, el discriminante acierta la tarjeta
+`r round(100 * acierto["solo_riesgo"])` de cada 100 veces, lo mismo que
+el azar (`r round(100 * acierto["azar_informado"])`). **Qué significa:**
+ascender de tarjeta reconoce ingreso, no buen pago. Y la lista de
+capacidad depende del método: PCFA cambiaría
+`r format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = ".")`
+de sus `r format(cambio_metodo["F1", "clientes_en_la_lista"], big.mark = ".")`
+clientes, como al caso 3. **Qué decidir:** ningún aumento de cupo ni
+ascenso de tarjeta sin pasar el filtro del puntaje. Entre quienes lo
+pasan, el monto del aumento se ordena por el factor de capacidad
+calculado con **PF**, y se deja escrito que es PF. Los casos raros de
+Mahalanobis quedan fuera de esa regla: su puntaje de capacidad no es
+confiable (el caso 2, Basic, aparece en el 20 % de mayor capacidad con
+PF).
+
+## Los tres casos, de principio a fin
+
+```{r, casos_resumen}
+data.frame(
+  caso = names(casos),
+  cliente = casos,
+  tarjeta = credit$Card_Type[fila_caso],
+  raro_Mahalanobis = casos_mahal$raro_en_la_combinacion,
+  percentil_C1 = casos_pca$percentil_en_C1,
+  puntaje = casos_pca$puntaje,
+  zona = sub(" ·.*", "", casos_pca$zona_final),
+  capacidad_lista_PCFA = casos_fa$en_la_lista_PCFA,
+  capacidad_lista_PF = casos_fa$en_la_lista_PF,
+  tarjeta_segun_LDA = lda_todo$class[fila_caso],
+  row.names = NULL)
+```
+
+- **Caso 1 · el grande con puntaje bajo:** la tarjeta, el ingreso y la
+  C1 lo muestran seguro, y el puntaje lo pone en la zona A.
+  **Decisión 1 y 2:** entra al seguimiento y va primero.
+- **Caso 2 · el raro que nadie ve:** buen puntaje, cliente pequeño y
+  ninguna variable extrema, pero es de los más raros de la cartera.
+  **Decisión 2:** revisión de la cuenta, no cobranza. Su puntaje de
+  capacidad con PF lo pone en el 20 % más alto siendo Basic: es un
+  efecto de los pesos de PF sobre un perfil disparejo, y por eso a los
+  casos raros no se les aplica la regla de cupo.
+- **Caso 3 · el que cambia con el método:** cliente corriente para el
+  PCA. Para el factorial está o no está en la lista de capacidad según
+  el método. **Decisión 3:** con PF está en la lista; si el banco
+  cambiara a PCFA, dejaría de estarlo.
+
+------------------------------------------------------------------------
+
 # Conclusiones Generales
 
 El informe recorrió la cartera de `r format(nrow(credit), big.mark=".")`
@@ -8947,8 +9793,18 @@ conclusión que la siguiente usó:
     el cliente por vez) y frecuencia (cuántas veces usa la tarjeta), y
     muestra que el riesgo no es un factor común: `Credit_Score` depende
     de un contraste entre pago y saldo, y la C2 del mapa es, en lo
-    esencial, el propio puntaje.
-7.  **Excluir variables no cambia el eje de tamaño; sí cambia el de
+    esencial, el propio puntaje. Los nombres son los mismos con PCFA y
+    con PF, pero PCFA infla lo común y cambia
+    `r format(cambio_metodo["F1", "con_PF_y_no_con_PCFA"], big.mark = ".")`
+    clientes de la lista de capacidad. Usamos PF.
+7.  **La tarjeta separa en dinero, no en riesgo** (Módulo 18-B): la
+    MANOVA da una diferencia real y grande ($\eta^2$ =
+    `r coma(eta2_multi, 2)`), pero toda en capacidad y frecuencia. Del
+    puntaje, la tarjeta explica
+    `r coma(100 * eta2_var["puntaje"], 1)` de cada 100 partes, y con las
+    variables de riesgo el discriminante acierta como el azar. Con la
+    tarjeta viaja el ingreso.
+8.  **Excluir variables no cambia el eje de tamaño; sí cambia el de
     riesgo** (Módulo 19): con las 26 numéricas, el eje de tamaño es el
     mismo (correlación 1,00 con el de 21 variables), y meter las
     categóricas bien ponderadas no mueve el mapa. El eje de riesgo, en
@@ -8957,19 +9813,23 @@ conclusión que la siguiente usó:
     `Payment_Ratio` y `Credit_Utilization`, que explican el 95 % del
     puntaje. La ganancia del eje de riesgo con 26 variables es circular,
     y por eso se mantienen las 21.
-8.  **La cartera simulada no es la cartera típica de India** (Módulo
-    20): frente a las cifras del RBI, gasta unas 4 veces más, debe unas
-    11 veces más, hace unas 19 veces más transacciones con un ticket
-    4 veces menor, usa el doble de su cupo y paga peor; además es más
-    joven. Las conclusiones del informe valen como método, con cortes
+9.  **La cartera simulada no es la cartera típica de India** (Módulo
+    20): frente a las cifras del RBI, gasta unas
+    `r round(comp_real$veces_sintetico_sobre_real[1])` veces más, debe
+    unas `r round(comp_real$veces_sintetico_sobre_real[5])` veces más,
+    hace unas `r round(comp_real$veces_sintetico_sobre_real[2])` veces
+    más transacciones con un ticket
+    `r round(1 / comp_real$veces_sintetico_sobre_real[3])` veces menor,
+    usa `r coma(comp_real$veces_sintetico_sobre_real[7], 1)` veces la
+    utilización real de su cupo y paga peor; además es más joven. Las conclusiones del informe valen como método, con cortes
     relativos que se recalculan sobre la cartera propia, no como cifras.
 
 ------------------------------------------------------------------------
 
 # Anexo: comprobación de la tabla de decisiones {-}
 
-La tabla de decisiones del principio se escribió con cifras fijas, porque
-va antes de los cálculos. Este bloque las vuelve a calcular con los
+La tabla de decisiones del principio y las cifras de «Pregunta y
+alcance» se escribieron fijas, porque van antes de los cálculos. Este bloque las vuelve a calcular con los
 objetos del informe y detiene el tejido (`stopifnot`) si alguna no
 coincide. Se recalculan aquí los objetos que el Módulo 19 reutiliza con
 otro contenido (`lambda`, `pca_sin_escala`, `pca_sin_log`, `mayor_r`).
@@ -9016,11 +9876,14 @@ cifras <- c(
   `9 · puntaje medio zona A`                  = tabla_final$puntaje_medio[1],
   `9 · puntaje medio zona B`                  = tabla_final$puntaje_medio[2],
   `9 · puntaje medio resto`                   = tabla_final$puntaje_medio[3],
-  `1 · R2 del puntaje con los dos cocientes`  = round(100 * r2_ratios))
+  `1 · R2 del puntaje con los dos cocientes`  = round(100 * r2_ratios),
+  `alcance · corte del peor 20 % (puntos)`    = floor(quantile(credit$Credit_Score, 0.20)),
+  `alcance · corte de la Gerencia (puntos)`   = floor(corte_puntaje))
 
 en_la_tabla <- c(1, 0.018, 0, 1641, 1055, 0.02, 573, 639, 56, 95.5, 48.0, 50.1,
                  16, 5.3, 10046, 6580, 8214, 4226, 3969, 41805, 5811,
-                 3998, 4303, 85.6, 8301, 3278, 21.6, 41699, 2384, 515, 516, 652, 95)
+                 3998, 4303, 85.6, 8301, 3278, 21.6, 41699, 2384, 515, 516, 652, 95,
+                 571, 560)
 
 coincide <- abs(unname(cifras) - en_la_tabla) <= 0.005 * abs(en_la_tabla) + 1e-9
 data.frame(cifra = names(cifras), calculada = unname(cifras), en_la_tabla, coincide)

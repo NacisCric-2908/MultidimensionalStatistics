@@ -6,14 +6,14 @@ https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b
 
 Uso (desde la raíz del repo):
   .venv/bin/python -I dataReal/scripts/filtrar_rbi_credito_tarjetas.py <csv_completo>
-Salida: dataReal/rbi_credit_scb/rbi_bsr_tarjetas_credito_personales.csv
+Salida: dataReal/bronze/rbi_credit_scb/rbi_bsr_tarjetas_credito_personales.csv
 """
 import sys
 from pathlib import Path
 
 import pandas as pd
 
-BASE = Path(__file__).resolve().parent.parent
+BASE = Path(__file__).resolve().parent.parent / "bronze"
 entrada = Path(sys.argv[1]) if len(sys.argv) > 1 else BASE / "rbi_credit_scb" / "credit-by-scheduled-commercial-banks.csv"
 
 partes = []

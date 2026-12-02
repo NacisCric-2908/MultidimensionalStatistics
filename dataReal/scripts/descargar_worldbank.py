@@ -8,7 +8,7 @@ La API (api.worldbank.org) estaba sin responder al momento de armar esto, así q
 https://www.worldbank.org/en/publication/globalfindex/download-data
 
 Uso (desde la raíz del repo):  .venv/bin/python -I dataReal/scripts/descargar_worldbank.py [csv_ya_descargado]
-Salida: dataReal/worldbank_findex_india/findex_india.csv
+Salida: dataReal/bronze/worldbank_findex_india/findex_india.csv
 """
 import sys
 import tempfile
@@ -17,7 +17,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-BASE = Path(__file__).resolve().parent.parent
+BASE = Path(__file__).resolve().parent.parent / "bronze"
 URL = ("https://thedocs.worldbank.org/en/doc/be6615202d1f08a25855c8ac2d615122-0050012025/"
        "related/GlobalFindexDatabase2025.csv")
 

@@ -9,7 +9,7 @@ from pathlib import Path
 import pandas as pd
 import requests
 
-BASE = Path(__file__).resolve().parent.parent
+BASE = Path(__file__).resolve().parent.parent / "bronze"
 API = "https://api.worldbank.org/v2/country/IND/indicator/{}"
 
 INDICADORES = [

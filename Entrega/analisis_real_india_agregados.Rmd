@@ -1,0 +1,1458 @@
+---
+title: "Estadística Multidimensional — Análisis Exploratorio con Datos Reales de India"
+subtitle: "Tarjetas de crédito en India (RBI, Findex, CIBIL, SBI Card) frente al dataset sintético: mismas técnicas (S01 a S10, Mahalanobis, Componentes Principales y Análisis Factorial) y contraste final"
+author:
+  - "Oscar Manuel Contreras Gacha (20221020052)"
+  - "Juan Pablo Sarmiento Ramírez (20221020138)"
+  - "Steven Navarro Parrales (20221020048)"
+  - "Juan Diego Grajales Castillo (20221020128)"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: true
+    df_print: paged
+    theme: readable
+    highlight: tango
+  pdf_document:
+    toc: true
+    toc_depth: '3'
+---
+
+> **Ficha técnica**
+>
+> - **Naturaleza de los datos:** datos **reales y públicos** de India sobre
+>   tarjetas de crédito. Es el informe hermano de
+>   `analisis_synthetic_credit_card.Rmd`: aplica las mismas técnicas y al final
+>   compara los dos mundos.
+> - **Fuentes:** RBI (estadísticas de tarjetas por banco y mes; BSR-1 por
+>   distrito), Banco Mundial (*Global Findex 2025*, microdatos de India),
+>   TransUnion CIBIL (*Credit Market Indicator*, jun-2025), SBI Card, CRIF High
+>   Mark y Worldline India. Inventario, URL y problemas de calidad en
+>   `../dataReal/README.md`.
+> - **Pipeline:** Python deja los datos en `../dataReal/bronze` (crudo),
+>   `../dataReal/silver` (limpio, tipado, en rupias) y `../dataReal/gold`
+>   (matrices para análisis). Este informe, en R, solo lee `silver` y `gold`.
+> - **Autores:** Oscar Manuel Contreras Gacha — `20221020052`; Juan Pablo
+>   Sarmiento Ramírez — `20221020138`; Steven Navarro Parrales —
+>   `20221020048`; Juan Diego Grajales Castillo — `20221020128`.
+
+```{r, setup}
+knitr::opts_chunk$set(
+  echo = TRUE, comment = "#>", fig.width = 9, fig.height = 6, fig.align = "center",
+  fig.retina = 1, dpi = 96, warning = FALSE, message = FALSE
+)
+# Formato español para las cifras dentro del texto (coma decimal, punto de miles)
+coma <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",", big.mark = ".")
+pct  <- function(x, d = 1) paste0(coma(100 * x, d), " %")
+dir_real <- "../dataReal"
+dir_sint <- "../data/silver"
+set.seed(2026)
+```
+
+```{r, carga_global, echo = FALSE}
+# Datos que se usan en todo el informe (el detalle de cada lectura está en el Módulo 1)
+rbi  <- read.csv(file.path(dir_real, "gold/rbi_banco_mes_gold.csv"))
+rbi$fecha <- as.Date(rbi$fecha)
+rbi$categoria_banco <- factor(rbi$categoria_banco)
+bco  <- read.csv(file.path(dir_real, "gold/rbi_banco_gold.csv"))
+bsr  <- read.csv(file.path(dir_real, "gold/bsr_distrito_2023_gold.csv"))
+fx   <- read.csv(file.path(dir_real, "gold/findex_gold.csv"))
+bench <- read.csv(file.path(dir_real, "silver/benchmarks_externos.csv"))
+sint <- read.csv(file.path(dir_sint, "credit_card_silver.csv"))
+
+v_rbi <- c("gasto_por_tarjeta", "tx_por_tarjeta", "ticket", "pct_online",
+           "retiros_atm_por_100_tarjetas", "avance_por_tarjeta")
+# Variables del PCA, Mahalanobis y factorial: el gasto por tarjeta queda fuera porque es una identidad
+# (gasto = transacciones x ticket) y volvería singular la matriz (Módulo 10); entra como suplementaria
+v_pca <- setdiff(v_rbi, "gasto_por_tarjeta")
+v_bsr <- c("log10_cuentas", "cupo_por_cuenta", "saldo_por_cuenta", "utilizacion",
+           "pct_cuentas_metro", "pct_cuentas_urbanas")
+et <- c(gasto_por_tarjeta = "Gasto mensual por tarjeta (₹)", tx_por_tarjeta = "Transacciones por tarjeta al mes",
+        ticket = "Ticket promedio (₹)", pct_online = "% del gasto que es online",
+        retiros_atm_por_100_tarjetas = "Retiros ATM por 100 tarjetas", avance_por_tarjeta = "Avance en efectivo por tarjeta (₹)",
+        log10_tarjetas = "log10(tarjetas)", log10_cuentas = "log10(cuentas)", cupo_por_cuenta = "Cupo por cuenta (₹)",
+        saldo_por_cuenta = "Saldo por cuenta (₹)", utilizacion = "Utilización (saldo/cupo)",
+        pct_cuentas_metro = "% cuentas en zona metropolitana", pct_cuentas_urbanas = "% cuentas en zona urbana/metro")
+
+# Cálculos que se citan en la tabla de decisiones (se muestran completos en sus módulos)
+X_log  <- log1p(rbi[v_pca])
+pca_k  <- prcomp(X_log, scale. = TRUE)
+var_k  <- pca_k$sdev^2 / sum(pca_k$sdev^2)
+d2_k   <- mahalanobis(X_log, colMeans(X_log), cov(X_log))
+raros_k <- mean(d2_k > qchisq(0.99, length(v_pca)))
+r_max_k <- max(abs(cor(X_log)[upper.tri(cor(X_log))]))
+asim <- function(x) mean((x - mean(x))^3) / sd(x)^3
+# ¿El log1p reduce la asimetría (en valor absoluto)?
+ab_log <- abs(sapply(log1p(rbi[v_rbi]), asim)) < abs(sapply(rbi[v_rbi], asim))
+```
+
+# Tabla de decisiones {-}
+
+**Pregunta que ordena el informe:** *¿qué tan real es el dataset sintético?*
+Es decir, ¿la cartera simulada de 50.000 clientes se comporta como lo hace el
+mercado de tarjetas de crédito de India, o solo se le parece en la forma?
+
+Cada fila es una decisión que tomamos con los datos reales. Las cifras salen
+de este mismo informe (el módulo está entre paréntesis).
+
+| # | Decisión | Qué decidimos | Qué otra opción había | Qué cifra lo sostiene |
+|:-:|----|----|----|----|
+| 1 | ¿Cuál es la unidad de observación? | **No existe una base real de India por cliente.** Se usan tres bases reales con unidades distintas: **banco × mes** (RBI, `r nrow(rbi)` filas de `r length(unique(rbi$banco))` bancos), **distrito** (RBI BSR 2023, `r nrow(bsr)` distritos) y **persona** (Findex, `r nrow(fx)` adultos) (Módulo 1) | Comparar solo contra cifras sueltas publicadas en informes | Es lo más cercano a la matriz $\mathbf{X}_{n\times p}$ del informe sintético que se puede construir con datos reales y públicos |
+| 2 | ¿Qué variables entran? | Seis variables **por tarjeta**, comparables con el sintético: gasto, transacciones, ticket, % online, retiros ATM y avance en efectivo. **Cinco entran al PCA**; el gasto sale porque es exactamente transacciones × ticket y queda como suplementaria (Módulos 1, 10 y 16) | Usar los totales del banco, o las seis | Un banco grande no es un cliente grande: los totales solo miden el tamaño del banco. Con las seis, el menor autovalor de la matriz de correlaciones es `r coma(min(eigen(cor(log1p(rbi[v_rbi])))$values), 3)`, casi cero; con las cinco sube a `r coma(min(eigen(cor(X_log))$values), 3)` |
+| 3 | ¿Qué se filtra? | Banco-mes con **al menos 50.000 tarjetas** y alguna transacción; distritos con **al menos 500 cuentas** (Módulo 2) | Dejar todo | Con pocas tarjetas el cociente es inestable: un banco pequeño cambia de un mes a otro por unas cuantas tarjetas |
+| 4 | ¿Se transforma? | **Sí, `log(1+x)`** y luego `scale()`: PCA sobre la matriz de correlaciones (Módulos 15 y 16) | PCA en unidades originales, o `log` solo en algunas | Las variables son asimétricas (retiros ATM: asimetría `r coma(asim(rbi$retiros_atm_por_100_tarjetas), 1)`) y mezclan rupias con porcentajes. El `log` reduce la asimetría en `r sum(ab_log[v_pca])` de las 5; en las otras la cola pasa al otro lado, y se acepta por uniformidad |
+| 5 | ¿Cuántas componentes? | **Dos** (Módulo 16) | Una; o tres, para pasar del 85 % | Con `log`, las dos primeras guardan `r pct(sum(var_k[1:2]))` de la varianza y la regla de Kaiser ($\lambda>1$) pide `r sum(pca_k$sdev^2 > 1)`. La tercera agrega `r pct(var_k[3])` |
+| 6 | ¿Qué hacemos con los casos raros? | **Se estudian, no se borran** (Módulo 13) | Borrar los atípicos | Mahalanobis marca `r pct(raros_k)` de los banco-mes; se concentran en pocos bancos pequeños, así que son un patrón del banco y no filas sueltas |
+| 7 | ¿Cómo se compara con el sintético? | **Por forma y por estructura, no por nivel absoluto** (Módulo 19): asimetría, correlaciones, componentes, demografía y puntaje | Restar promedios | Un banco no es un cliente: los promedios de un banco son mucho menos dispersos que los de un cliente |
+
+------------------------------------------------------------------------
+
+# Pregunta y alcance {-}
+
+**La pregunta.** El informe sintético dice, por ejemplo, que el gasto crece
+con el cupo, que los avances en efectivo aumentan con el tamaño del cliente y
+que el puntaje de crédito no se mueve con el dinero. ¿Se parece eso a lo que
+ocurre en la realidad? La pregunta no es si los *niveles* coinciden (ya se vio
+en el Módulo 20 del informe sintético que no coinciden) sino si la **estructura**
+—qué variables se mueven juntas, cuántas dimensiones hay detrás, cómo es la
+forma de cada distribución— sobrevive.
+
+**Qué hacemos.** Repetimos los módulos del informe sintético sobre datos reales
+y al final (Módulo 19) ponemos los resultados lado a lado.
+
+**Qué no hacemos.**
+
+- **No hay clientes reales.** Ninguna fuente pública de India publica una fila
+  por tarjetahabiente. Lo más cercano son los bancos (RBI), los distritos
+  (RBI BSR) y una encuesta de 3.000 adultos con solo 177 tarjetahabientes
+  (Findex). Esto cambia la lectura: una correlación entre bancos **no** es la
+  correlación entre clientes (falacia ecológica). Lo decimos cada vez que importa.
+- **No predecimos.** Describimos y resumimos, igual que en el informe sintético.
+- **No hay datos de mora ni de puntaje individual.** El puntaje real solo
+  existe como distribución agregada por tramos (CIBIL).
+
+------------------------------------------------------------------------
+
+# Contexto y Objetivos del Análisis
+
+India tiene unos `r bench$valor[bench$indicador == "tarjetas_activas"]` millones de tarjetas de crédito activas (CRIF, dic-2025) y, según el
+Banco Mundial, solo el `r coma(bench$valor[bench$indicador == "adultos_con_tarjeta_credito"], 1)` %
+de los adultos tiene una. Es un mercado de pocos clientes y con un gasto en buena parte online
+(Módulo 14). Un dataset sintético de
+50.000 clientes "de India" tiene que respetar ese contexto si pretende servir
+de práctica para un banco real.
+
+**Objetivos.**
+
+1. Construir con datos reales y públicos tres matrices de datos (bancos,
+   distritos, personas) y limpiarlas en un pipeline reproducible
+   (bronze → silver → gold).
+2. Aplicar a esas matrices las técnicas del curso: descriptiva, densidad,
+   atípicos, correlación, covarianza, distribución conjunta y condicional,
+   Mahalanobis, pruebas de hipótesis, PCA y análisis factorial.
+3. Contrastar con el dataset sintético: ¿qué se parece y qué no?
+
+| Fuente | Qué trae | Unidad de observación | Se usa en |
+|----|----|----|----|
+| **RBI** — Bank-wise ATM/POS/Card Statistics | Tarjetas, gasto, transacciones, canal online, retiros ATM | Banco × mes (2022-03 a 2026-03) | Módulos 2 a 18 |
+| **RBI** — BSR-1 *Personal Credit Cards* | Cuentas, cupo y saldo | Distrito (2023) | Módulos 7, 16 y 19 |
+| **Banco Mundial** — Global Findex 2025 (microdatos) | Quién tiene tarjeta: sexo, edad, ingreso | Persona (n = 3.000) | Módulos 11, 12, 14 y 19 |
+| **TransUnion CIBIL**, **SBI Card**, **CRIF**, **Worldline** | Distribución de puntaje, perfil de edad y ocupación, mezcla del saldo | Agregados publicados en PDF | Módulo 19 |
+
+------------------------------------------------------------------------
+
+# Módulo 1: Inspección Previa e Importación Reproducible (S02)
+
+## Mirar antes de leer: el pipeline bronze → silver → gold
+
+Antes de leer una sola fila conviene saber **qué hay en cada capa**. El
+pipeline está en `../dataReal/scripts/` y se corre completo con
+`.venv/bin/python -I dataReal/scripts/ejecutar_pipeline.py`.
+
+| Capa | Qué contiene | Script de Python |
+|----|----|----|
+| `bronze/` | Las fuentes **tal como se descargaron**, sin tocar (CSV, PDF, JSON). Un `MANIFIESTO.csv` guarda el tamaño y la huella (sha256) de cada archivo | `pipeline_00_bronze_manifiesto.py` |
+| `silver/` | Tablas limpias, con nombres claros, tipos correctos y montos en rupias. Los problemas de la fuente se corrigen aquí y quedan en una bitácora | `pipeline_01` a `pipeline_04` |
+| `gold/` | La matriz de análisis: una fila por unidad y variables ya construidas (razones por tarjeta) | `pipeline_05_gold.py`, `pipeline_06_perfil.py` |
+
+```{r, inspeccion_previa}
+# Las primeras líneas del archivo crudo del RBI, antes de leerlo como tabla
+cat(readLines(file.path(dir_real, "bronze/rbi_card_stats/bankwise_atm_pos_card_statistics_2022_onwards.csv"), n = 3), sep = "\n")
+```
+
+El encabezado ya muestra el primer problema: los nombres de las columnas de
+retiro en ATM (`cc_cash_withdraw_atm_val` y `_vol`) están **invertidos** en
+esta fuente. Se corrige en `silver`, no a mano.
+
+```{r, manifiesto}
+man <- read.csv(file.path(dir_real, "bronze/MANIFIESTO.csv"))
+aggregate(cbind(archivos = 1, MB = bytes / 1e6) ~ fuente, man, sum)
+```
+
+## Importación explícita y dimensiones
+
+```{r, dimensiones}
+tablas <- list(`RBI banco×mes (gold)` = rbi, `RBI banco (gold)` = bco,
+               `BSR distrito 2023 (gold)` = bsr, `Findex personas (gold)` = fx)
+data.frame(tabla = names(tablas), n = sapply(tablas, nrow), p = sapply(tablas, ncol), row.names = NULL)
+```
+
+La matriz principal es $\mathbf{X}\in\mathbb{R}^{n\times p}$ con
+$n=$ `r nrow(rbi)` banco-meses y $p=$ `r length(v_rbi)` variables por tarjeta (más
+la categoría del banco y el tamaño). Cada fila es **un banco en un mes**, y un
+mismo banco aparece hasta `r max(table(rbi$banco))` veces: las filas **no son independientes**
+(el mismo banco un mes y el siguiente se parecen). Lo recordamos en las pruebas
+de hipótesis (Módulo 14).
+
+## Estructura y clasificación de variables (S01, Everitt & Hothorn)
+
+```{r, estructura}
+clasif <- function(x) {
+  if (is.character(x) || is.factor(x)) return("categórica")
+  if (all(x[!is.na(x)] %in% c(0, 1))) return("binaria")
+  "cuantitativa continua"
+}
+data.frame(
+  variable = c(names(rbi)[-c(1, 3)], names(bsr)[-(1:3)]),
+  tabla = c(rep("RBI banco×mes", ncol(rbi) - 2), rep("BSR distrito", ncol(bsr) - 3)),
+  clase = sapply(c(rbi[-c(1, 3)], bsr[-(1:3)]), clasif),
+  valores_distintos = sapply(c(rbi[-c(1, 3)], bsr[-(1:3)]), function(x) length(unique(x))),
+  row.names = NULL
+)
+```
+
+## Diccionario de variables
+
+| Variable | Qué mide | Cómo se calcula (cociente de totales) | Equivalente sintético |
+|----|----|----|----|
+| `gasto_por_tarjeta` | Gasto mensual por tarjeta en ₹ | gasto total ÷ tarjetas | `Monthly_Spending` |
+| `tx_por_tarjeta` | Transacciones por tarjeta al mes | transacciones ÷ tarjetas | `Monthly_Transactions` |
+| `ticket` | Valor promedio de una transacción en ₹ | gasto ÷ transacciones | `Avg_Transaction_Value` |
+| `pct_online` | Parte del gasto que se hizo online (%) | gasto online ÷ gasto total | `Online_Shopping_Spending` ÷ `Monthly_Spending` |
+| `retiros_atm_por_100_tarjetas` | Retiros de efectivo en cajero por cada 100 tarjetas | retiros ÷ tarjetas × 100 | porcentaje con `Cash_Advance_Amount` > 0 |
+| `avance_por_tarjeta` | Efectivo retirado por tarjeta en ₹ | valor retirado ÷ tarjetas | `Cash_Advance_Amount` |
+| `cupo_por_cuenta`, `saldo_por_cuenta`, `utilizacion` | Cupo y saldo por cuenta (BSR) y su razón | totales del distrito | `Credit_Limit`, `Outstanding_Balance`, `Credit_Utilization` |
+
+Una consecuencia importante del diseño: el gasto por tarjeta es **exactamente**
+$\text{transacciones por tarjeta}\times\text{ticket}$ (es una identidad, como lo
+era `Monthly_Spending` = suma de siete categorías en el sintético). Se comprueba:
+
+```{r, identidad}
+max(abs(rbi$gasto_por_tarjeta - rbi$tx_por_tarjeta * rbi$ticket) / rbi$gasto_por_tarjeta)
+```
+
+La diferencia es solo de redondeo: la identidad es exacta, así que `ticket` y
+`tx_por_tarjeta` no son variables "independientes" del gasto.
+
+## Conclusión del módulo
+
+Los datos reales se leen igual que los sintéticos, pero **llegan más sucios y
+con una unidad distinta**: hay filas duplicadas, fechas mal puestas, columnas
+con el nombre cambiado y montos en miles de rupias. Por eso el trabajo de
+Python es parte del análisis: sin él, el retiro promedio en cajero daría unas
+pocas rupias en lugar de unos miles.
+
+------------------------------------------------------------------------
+
+# Módulo 2: Auditoría y Diagnóstico de Calidad de la Matriz (S02)
+
+## Bitácora de limpieza (silver)
+
+```{r, bitacora}
+cal <- read.csv(file.path(dir_real, "silver/rbi_tarjetas_calidad.csv"))
+cal
+```
+
+En el archivo del RBI se descartaron `r cal$valor[cal$control == "filas_con_fecha_que_no_es_dia_1 (descartadas)"]`
+filas con fecha mal puesta (una copia de marzo-2026 fechada el día 3 de enero)
+y `r cal$valor[cal$control == "filas_duplicadas_banco_mes (descartadas)"]` filas repetidas (mayo de 2025 viene dos
+veces). Como control de calidad, el ticket de POS que sale de la limpieza
+(`r cal$valor[cal$control == "ticket_POS_nacional_ultimos_12m_INR"]` ₹) coincide con el que publica Worldline para el mismo
+periodo (`r bench$valor[bench$indicador == "ticket_POS"]` ₹): la limpieza no inventó nada.
+
+## Diagnóstico de datos faltantes
+
+```{r, faltantes}
+falt <- function(d) data.frame(variable = names(d), faltantes = colSums(is.na(d)), pct = round(100 * colMeans(is.na(d)), 1), row.names = NULL)
+list(rbi = falt(rbi)[falt(rbi)$faltantes > 0, ], bsr = falt(bsr)[falt(bsr)$faltantes > 0, ],
+     findex = falt(fx)[falt(fx)$faltantes > 0, ])
+```
+
+En `rbi` y `bsr` no hay faltantes **porque `gold` ya filtra**: en la capa
+`silver` quedaban celdas vacías y bancos que no emiten tarjetas. En el Findex
+hay faltantes que **no son error de captura**: `tiene_tarjeta_credito` queda
+vacío para `r sum(is.na(fx$tiene_tarjeta_credito))` personas (no se les hizo la pregunta, no sabían o no
+respondieron), y `uso_tarjeta_credito` y `pago_saldo_completo` solo existen para
+quien tiene tarjeta (salto de cuestionario). Contando a los vacíos como «sin
+tarjeta», la penetración da `r pct(sum(fx$peso * (fx$tiene_tarjeta_credito %in% 1)) / sum(fx$peso), 2)`, que coincide con la cifra oficial del
+Banco Mundial (`r coma(bench$valor[bench$indicador == "adultos_con_tarjeta_credito"], 2)` %). Por eso en este informe los vacíos cuentan como «sin tarjeta».
+
+## Duplicados y reglas de inclusión
+
+```{r, duplicados}
+c(duplicados_banco_mes = sum(duplicated(rbi[c("fecha", "banco")])),
+  duplicados_distrito = sum(duplicated(bsr[c("estado", "distrito")])),
+  duplicados_persona = sum(duplicated(fx$id)))
+silver <- read.csv(file.path(dir_real, "silver/rbi_tarjetas_banco_mes.csv"))
+c(banco_mes_en_silver = nrow(silver),
+  emiten_tarjetas = sum(silver$emite_tarjetas == 1),
+  pasan_el_filtro_de_50_mil_tarjetas = nrow(rbi),
+  bancos_que_pasan = length(unique(rbi$banco)),
+  bancos_que_emiten = length(unique(silver$banco[silver$emite_tarjetas == 1])))
+```
+
+El filtro de 50.000 tarjetas deja `r nrow(rbi)` de `r sum(silver$emite_tarjetas == 1)` banco-meses que emiten:
+se pierden `r sum(silver$emite_tarjetas == 1) - nrow(rbi)` filas de bancos con menos tarjetas o sin transacciones, cuyas razones son las más inestables.
+
+## Resumen univariado global y revisión de rangos
+
+```{r, resumen_general}
+summary(rbi[v_rbi])
+```
+
+```{r, rangos_negocio}
+# Reglas de coherencia de negocio: ¿alguna razón sale del rango posible?
+c(pct_online_fuera_de_0_100 = sum(rbi$pct_online < 0 | rbi$pct_online > 100),
+  gasto_o_ticket_no_positivo = sum(rbi$gasto_por_tarjeta <= 0 | rbi$ticket <= 0),
+  utilizacion_fuera_de_0_1 = sum(bsr$utilizacion < 0 | bsr$utilizacion > 1),
+  edad_fuera_de_15_100 = sum(fx$edad < 15 | fx$edad > 100))
+```
+
+Ninguna razón sale de su rango posible, pero hay valores extremos
+**reales** (por ejemplo `r rbi$banco[which.max(rbi$gasto_por_tarjeta)]` llega a ₹`r coma(max(rbi$gasto_por_tarjeta), 0)` por tarjeta al mes, `r coma(max(rbi$gasto_por_tarjeta) / median(rbi$gasto_por_tarjeta), 1)` veces la mediana). El mismo banco aparece con gasto alto en muchos meses (Módulo 5), así que no parece un error de captura sino un perfil de cliente distinto.
+
+## Tablas de frecuencia de variables categóricas
+
+```{r, tablas_frecuencia}
+t_cat <- table(rbi$categoria_banco)
+data.frame(categoria = names(t_cat), banco_meses = as.integer(t_cat), pct = round(100 * prop.table(t_cat), 1),
+           bancos = tapply(rbi$banco, rbi$categoria_banco, function(x) length(unique(x))))
+```
+
+```{r, barplot_categoria, fig.height = 4}
+par(mar = c(5, 11, 3, 1))
+barplot(sort(t_cat), horiz = TRUE, las = 1, col = "steelblue", main = "Banco-meses por categoría de banco", xlab = "Banco-meses")
+```
+
+```{r, frecuencias_findex, fig.height = 4}
+par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+for (v in c("sexo", "zona", "educacion")) barplot(table(fx[[v]]), col = "darkseagreen", main = v, las = 2, cex.names = 0.8)
+```
+
+## Conclusión del módulo
+
+Datos reales ⇒ **auditoría con hallazgos reales**. El sintético no tenía
+faltantes ni duplicados (Módulo 2 del otro informe); los reales traen
+duplicados, fechas mal puestas, columnas con el nombre cambiado y saltos de
+cuestionario. Cada problema está documentado y se corrige en un script, no a mano.
+
+------------------------------------------------------------------------
+
+# Módulo 3: Análisis Univariado y la Decisión Gráfica del Histograma (S01 & S03)
+
+## Estadísticos descriptivos univariados
+
+```{r, descriptivos_univariados}
+asim <- function(x) mean((x - mean(x))^3) / sd(x)^3
+curt <- function(x) mean((x - mean(x))^4) / sd(x)^4 - 3
+desc <- function(d, v) {
+  data.frame(variable = v, n = nrow(d),
+    media = sapply(d[v], mean), mediana = sapply(d[v], median), desv = sapply(d[v], sd),
+    cv = sapply(d[v], function(x) sd(x) / mean(x)), asimetria = sapply(d[v], asim), curtosis = sapply(d[v], curt),
+    minimo = sapply(d[v], min), maximo = sapply(d[v], max), row.names = NULL)
+}
+d_rbi <- desc(rbi, v_rbi)
+d_rbi[-1] <- lapply(d_rbi[-1], round, 2); d_rbi
+```
+
+El **coeficiente de variación** (`cv`, desviación ÷ media) permite comparar
+variables en unidades distintas. Los retiros ATM y el avance en efectivo tienen
+el `cv` más alto (`r coma(d_rbi$cv[d_rbi$variable == "retiros_atm_por_100_tarjetas"], 1)` y `r coma(d_rbi$cv[d_rbi$variable == "avance_por_tarjeta"], 1)`): su desviación es
+mayor que su promedio. Una parte
+la explica el tipo de banco: la mediana de retiros por
+100 tarjetas es `r coma(median(rbi$retiros_atm_por_100_tarjetas[rbi$categoria_banco == "Public Sector Banks"]), 2)` en los públicos y
+`r coma(median(rbi$retiros_atm_por_100_tarjetas[rbi$categoria_banco == "Foreign Banks"]), 2)` en los extranjeros (Módulo 14).
+
+## Regla de Sturges
+
+```{r, regla_sturges}
+n <- nrow(rbi)
+k_sturges <- ceiling(log2(n) + 1)
+c(n = n, cortes_sturges = k_sturges)
+```
+
+Con $n=$ `r n` la regla de Sturges propone `r k_sturges` cortes. Como las
+variables son asimétricas, **con muchos datos Sturges se queda corto** y
+esconde el pico: en cada gráfico se muestra también la versión con `log`.
+
+## El histograma y el efecto del número de cortes
+
+```{r, histogramas_comparativos, fig.height = 4}
+par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+hist(rbi$ticket, breaks = 3,   main = "Muy pocos cortes", xlab = "Ticket (₹)", col = "grey80")
+hist(rbi$ticket, breaks = k_sturges, main = paste("Sturges:", k_sturges, "cortes"), xlab = "Ticket (₹)", col = "steelblue")
+hist(rbi$ticket, breaks = 80,  main = "Demasiados cortes", xlab = "Ticket (₹)", col = "grey80")
+```
+
+## Histogramas de todas las variables (original y con `log`)
+
+```{r, hist_todas, fig.width = 10, fig.height = 11}
+par(mfrow = c(6, 2), mar = c(4, 4, 3, 1))
+for (v in v_rbi) {
+  hist(rbi[[v]], breaks = k_sturges, col = "steelblue", border = "white", main = et[v], xlab = "valor original")
+  hist(log1p(rbi[[v]]), breaks = k_sturges, col = "darkorange", border = "white", main = paste0("log(1+", sub(" \\(.*", "", et[v]), ")"), xlab = "valor con log")
+}
+```
+
+```{r, hist_bsr, fig.width = 10, fig.height = 8}
+par(mfrow = c(3, 2), mar = c(4, 4, 3, 1))
+for (v in v_bsr) hist(bsr[[v]], breaks = ceiling(log2(nrow(bsr)) + 1) * 2, col = "darkseagreen", border = "white", main = et[v], xlab = "")
+```
+
+## Conclusión del módulo
+
+Las variables **por tarjeta** son asimétricas a la derecha (cinco de las seis, con
+asimetría entre `r coma(min(d_rbi$asimetria[d_rbi$variable != "pct_online"]), 1)` y
+`r coma(max(d_rbi$asimetria), 1)`; `pct_online` es la excepción, con asimetría
+`r coma(d_rbi$asimetria[d_rbi$variable == "pct_online"], 1)`, es decir, cola a la izquierda).
+Con `log1p` la asimetría baja (en valor absoluto) en `r paste(v_rbi[ab_log], collapse = ", ")` y **sube** en
+`r paste(v_rbi[!ab_log], collapse = ", ")` (la cola pasa al lado izquierdo); ninguna queda simétrica. En el informe sintético las variables de dinero
+eran asimétricas por construcción; aquí una posible causa es la **mezcla de
+tipos de banco** (Módulo 4), pero la asimetría sola no prueba que haya
+subpoblaciones.
+
+------------------------------------------------------------------------
+
+# Módulo 4: Densidad de Kernel (S04)
+
+## La fórmula detrás de `density()` y el ancho de banda $h$
+
+La densidad de kernel estima la forma de la distribución sin partir los
+datos en cajas: en cada punto suma una campana pequeña centrada en cada
+observación, $\hat f_h(x)=\frac1{nh}\sum_i K\!\left(\frac{x-x_i}{h}\right)$. El ancho $h$ decide
+cuánto se suaviza: `bw.nrd0` usa la regla de Silverman $h=0{,}9\,\min(s,\mathrm{IQR}/1{,}34)\,n^{-1/5}$.
+
+```{r, kernel_tres_h, fig.width = 11, fig.height = 4}
+x <- rbi$ticket
+h <- bw.nrd0(x)
+par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+for (m in c(1/3, 1, 3)) {
+  plot(density(x, bw = h * m), main = sprintf("h = %s ₹ (%s h)", coma(h * m, 0), if (m == 1) "" else paste0(round(m, 2), "×")), xlab = "Ticket (₹)", col = "firebrick", lwd = 2)
+}
+c(h_silverman = h)
+```
+
+Con $h/3$ la curva se llena de picos pequeños (ruido); con $3h$ se aplana y pierde la forma. El área
+bajo la curva debe ser 1:
+
+```{r, area_densidad}
+dd <- density(x, bw = h); sum(dd$y) * diff(dd$x[1:2])
+```
+
+## Densidad por variable
+
+```{r, dens_todas, fig.width = 10, fig.height = 7}
+par(mfrow = c(2, 3), mar = c(4, 4, 3, 1))
+for (v in v_rbi) {
+  dv <- density(rbi[[v]], from = min(rbi[[v]]), to = max(rbi[[v]]))
+  plot(dv, main = et[v], xlab = "", col = "steelblue", lwd = 2); polygon(dv, col = adjustcolor("steelblue", 0.3), border = NA)
+}
+```
+
+## ¿Los picos tienen nombre? Densidad por categoría de banco
+
+```{r, dens_categoria, fig.width = 10, fig.height = 5}
+cols_cat <- c("Foreign Banks" = "firebrick", "Private Sector Banks" = "steelblue", "Public Sector Banks" = "darkgreen", "Small Finance Banks" = "darkorange")
+plot(NA, xlim = range(rbi$gasto_por_tarjeta), ylim = c(0, 1.05 * max(sapply(levels(rbi$categoria_banco), function(g) max(density(rbi$gasto_por_tarjeta[rbi$categoria_banco == g])$y)))),
+     xlab = "Gasto mensual por tarjeta (₹)", ylab = "Densidad", main = "Gasto por tarjeta según categoría de banco")
+for (g in levels(rbi$categoria_banco)) lines(density(rbi$gasto_por_tarjeta[rbi$categoria_banco == g]), col = cols_cat[g], lwd = 2)
+legend("topright", legend = levels(rbi$categoria_banco), col = cols_cat[levels(rbi$categoria_banco)], lwd = 2, bty = "n")
+tapply(rbi$gasto_por_tarjeta, rbi$categoria_banco, median)
+```
+
+## Conclusión del módulo
+
+La densidad deja ver lo que el histograma no: el gasto por tarjeta **no es
+una sola población**. Las medianas van de ₹`r coma(min(tapply(rbi$gasto_por_tarjeta, rbi$categoria_banco, median)), 0)` (`r names(which.min(tapply(rbi$gasto_por_tarjeta, rbi$categoria_banco, median)))`) a
+₹`r coma(max(tapply(rbi$gasto_por_tarjeta, rbi$categoria_banco, median)), 0)` (`r names(which.max(tapply(rbi$gasto_por_tarjeta, rbi$categoria_banco, median)))`). El sintético tenía "picos" por tipo
+de tarjeta (Basic a Signature); el real los tiene **por tipo de banco**.
+
+------------------------------------------------------------------------
+
+# Módulo 5: Caja y Bigotes y Detección Univariada de Atípicos (S03)
+
+## Reglas de Tukey
+
+Una observación es atípica si cae fuera de $[Q_1-1{,}5\,\mathrm{IQR},\;Q_3+1{,}5\,\mathrm{IQR}]$.
+
+```{r, tukey}
+tukey <- function(x) { q <- quantile(x, c(.25, .75)); i <- diff(q); x < q[1] - 1.5 * i | x > q[2] + 1.5 * i }
+at <- sapply(rbi[v_rbi], tukey)
+data.frame(variable = v_rbi, atipicos = colSums(at), pct = round(100 * colMeans(at), 1), row.names = NULL)
+```
+
+```{r, boxplots_cat, fig.width = 10, fig.height = 9}
+par(mfrow = c(3, 2), mar = c(4, 9, 3, 1))
+for (v in v_rbi) boxplot(rbi[[v]] ~ rbi$categoria_banco, horizontal = TRUE, las = 1, col = "lightsteelblue", main = et[v], xlab = "", ylab = "", cex.axis = 0.7)
+```
+
+## ¿Quiénes son los atípicos?
+
+```{r, quienes_atipicos}
+a <- rbi[at[, "gasto_por_tarjeta"], ]
+sort(table(a$banco), decreasing = TRUE)
+at_ticket <- rbi[at[, "ticket"], ]
+sort(table(at_ticket$banco), decreasing = TRUE)
+```
+
+Los atípicos **tienen nombre**: el gasto atípico viene de
+`r length(unique(a$banco))` bancos (`r paste(names(sort(table(a$banco), decreasing = TRUE)), collapse = ", ")`) y el ticket atípico de
+`r length(unique(at_ticket$banco))`. Un banco atípico lo es en muchos meses seguidos (`r max(table(a$banco))` meses el de mayor gasto), señal de un
+perfil de cliente distinto y no de un error aislado. Borrarlos sería borrar a esos bancos del mercado.
+
+## Conclusión del módulo
+
+El **`r coma(100 * mean(rowSums(at) > 0), 0)` %** de los banco-meses tiene al menos una variable atípica
+según Tukey. La detección univariada sirve para **encontrar** a quien se sale, no
+para decidir qué hacer con él.
+
+------------------------------------------------------------------------
+
+# Módulo 6: Comparación Multivariada Estandarizada mediante Boxplots (S03)
+
+```{r, boxplot_estandarizado, fig.width = 11, fig.height = 5}
+par(mfrow = c(1, 2), mar = c(9, 4, 3, 1))
+boxplot(rbi[v_rbi], las = 2, col = "grey85", main = "Sin estandarizar (₹ y % mezclados)", names = abbreviate(v_rbi, 12), cex.axis = 0.8)
+boxplot(scale(rbi[v_rbi]), las = 2, col = "steelblue", main = "Estandarizado (z)", names = abbreviate(v_rbi, 12), cex.axis = 0.8); abline(h = 0, lty = 2)
+```
+
+Sin estandarizar, las variables en rupias (miles) aplastan a las
+demás: casi no se ve `pct_online` ni `tx_por_tarjeta`. Estandarizado, **todas pesan
+igual** y se ve cuáles se estiran más hacia arriba: el máximo en desviaciones es
+`r coma(max(scale(rbi$avance_por_tarjeta)), 1)` en `avance_por_tarjeta` y
+`r coma(max(scale(rbi$retiros_atm_por_100_tarjetas)), 1)` en retiros ATM, frente a
+`r coma(max(scale(rbi$pct_online)), 1)` en `pct_online`.
+
+------------------------------------------------------------------------
+
+# Módulo 7: Análisis Bivariado, Correlación y el Punto Imposible (S01 & S03 & S04)
+
+## Matriz de correlaciones
+
+```{r, correlacion}
+R_p <- cor(rbi[v_rbi]); R_s <- cor(rbi[v_rbi], method = "spearman")
+round(R_p, 2)
+```
+
+```{r, corrplot, fig.width = 10, fig.height = 5}
+par(mfrow = c(1, 2))
+corrplot::corrplot(R_p, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.7, tl.cex = 0.7, tl.col = "black", title = "Pearson", mar = c(0, 0, 2, 0))
+corrplot::corrplot(R_s, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.7, tl.cex = 0.7, tl.col = "black", title = "Spearman (rangos)", mar = c(0, 0, 2, 0))
+```
+
+Pearson y Spearman difieren mucho cuando la relación es monótona pero no lineal
+(típico de variables asimétricas). La diferencia más grande es
+`r paste(rownames(R_p)[which(abs(R_p - R_s) == max(abs(R_p[upper.tri(R_p)] - R_s[upper.tri(R_s)])), arr.ind = TRUE)[1, ]], collapse = " vs ")`:
+Pearson da `r coma(R_p[which(abs(R_p - R_s) == max(abs(R_p[upper.tri(R_p)] - R_s[upper.tri(R_s)])))[1]], 2)` y Spearman
+`r coma(R_s[which(abs(R_p - R_s) == max(abs(R_p[upper.tri(R_p)] - R_s[upper.tri(R_s)])))[1]], 2)`.
+
+## Gasto, ticket y transacciones (la identidad)
+
+```{r, dispersion_gasto, fig.width = 11, fig.height = 5}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot(rbi$ticket, rbi$gasto_por_tarjeta, pch = 16, col = adjustcolor(cols_cat[as.character(rbi$categoria_banco)], 0.5), xlab = "Ticket (₹)", ylab = "Gasto por tarjeta (₹)", main = paste0("r = ", coma(cor(rbi$ticket, rbi$gasto_por_tarjeta), 2)))
+plot(rbi$tx_por_tarjeta, rbi$gasto_por_tarjeta, pch = 16, col = adjustcolor(cols_cat[as.character(rbi$categoria_banco)], 0.5), xlab = "Transacciones por tarjeta", ylab = "Gasto por tarjeta (₹)", main = paste0("r = ", coma(cor(rbi$tx_por_tarjeta, rbi$gasto_por_tarjeta), 2)))
+legend("topleft", legend = levels(rbi$categoria_banco), col = cols_cat[levels(rbi$categoria_banco)], pch = 16, bty = "n", cex = 0.75)
+```
+
+El gasto se explica **más por el ticket que por el número de transacciones**
+(r = `r coma(cor(rbi$ticket, rbi$gasto_por_tarjeta), 2)` frente a
+`r coma(cor(rbi$tx_por_tarjeta, rbi$gasto_por_tarjeta), 2)`): un banco gasta más por tarjeta
+porque cada compra es más grande, no porque haga más compras.
+
+## El signo cambia al mirar dentro de cada tipo de banco
+
+```{r, simpson}
+dentro <- sapply(levels(rbi$categoria_banco), function(g) { d <- rbi[rbi$categoria_banco == g, ]; cor(d$gasto_por_tarjeta, d$avance_por_tarjeta) })
+c(todos = cor(rbi$gasto_por_tarjeta, rbi$avance_por_tarjeta), round(dentro, 2))
+```
+
+Con todos los bancos juntos, gastar más va con **menos** avance en efectivo
+(r = `r coma(cor(rbi$gasto_por_tarjeta, rbi$avance_por_tarjeta), 2)`). Dentro de cada categoría la relación
+es otra: `r paste0(names(dentro), " ", coma(dentro, 2), collapse = "; ")`. En los bancos privados y los públicos desaparece y en los
+pequeños bancos financieros es **positiva**: parte de la relación global viene de
+**mezclar tipos de banco** (paradoja de Simpson). En el sintético, gasto y avance iban
+**juntos** (r = `r coma(cor(sint$Monthly_Spending, sint$Cash_Advance_Amount), 2)`): lo vemos en el Módulo 19.
+
+## El BSR: distritos
+
+```{r, corr_bsr, fig.width = 6, fig.height = 5.5}
+R_b <- cor(bsr[v_bsr]); round(R_b, 2)
+corrplot::corrplot(R_b, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.7, tl.cex = 0.7, tl.col = "black", mar = c(0, 0, 1, 0))
+```
+
+La utilización y el cupo por cuenta tienen una relación **negativa** en los
+distritos (r = `r coma(R_b["cupo_por_cuenta", "utilizacion"], 2)`): donde hay más cupo, se usa una proporción menor.
+
+## El «punto imposible»
+
+Un punto es **imposible** si cada variable está dentro de lo normal pero la
+combinación no lo es. Aquí una verificación de negocio: ¿hay algún banco-mes
+con `pct_online` y avance en efectivo altos **a la vez** (ambos por encima del
+percentil 90)?
+
+```{r, punto_imposible}
+q <- function(x, p) quantile(x, p)
+raro_pi <- rbi$pct_online > q(rbi$pct_online, .9) & rbi$avance_por_tarjeta > q(rbi$avance_por_tarjeta, .9)
+rbi[raro_pi, c("fecha", "banco", "pct_online", "avance_por_tarjeta")]
+c(esperados_si_fueran_independientes = round(0.1 * 0.1 * nrow(rbi), 1), observados = sum(raro_pi))
+```
+
+Si ambas variables fueran independientes se esperarían unos
+`r coma(0.01 * nrow(rbi), 0)` banco-meses en ese cuadrante; hay solo `r sum(raro_pi)`.
+**En la realidad, el banco con mucho gasto online rara vez es el que entrega más efectivo (muchos menos casos que el azar).** Es una restricción que el mercado impone y que
+Mahalanobis aprovecha.
+
+## Conclusión del módulo
+
+Las correlaciones reales tienen **sentido de negocio**: el gasto se explica
+sobre todo por el ticket, y el efectivo se opone a lo online. Además hay una
+identidad matemática (gasto = transacciones × ticket) detrás de tres de las seis variables.
+
+------------------------------------------------------------------------
+
+# Módulo 8: Estructura Multivariada Conjunta (S01 & S03 & S05)
+
+## Matriz de dispersión
+
+```{r, pairs, fig.width = 10, fig.height = 10}
+pairs(log1p(rbi[v_rbi]), pch = 16, cex = 0.4, col = adjustcolor(cols_cat[as.character(rbi$categoria_banco)], 0.5),
+      labels = abbreviate(v_rbi, 10), main = "Variables con log(1+x); color = categoría de banco")
+```
+
+## Coordenadas paralelas por categoría de banco
+
+```{r, paralelas, fig.width = 10, fig.height = 5.5}
+Z <- scale(log1p(rbi[v_rbi]))
+muestra <- sample(nrow(rbi), 400)
+par(mar = c(8, 4, 3, 1))
+matplot(t(Z[muestra, ]), type = "l", lty = 1, col = adjustcolor(cols_cat[as.character(rbi$categoria_banco[muestra])], 0.35), xaxt = "n", xlab = "", ylab = "z", main = "400 banco-meses al azar (z de log)")
+axis(1, at = seq_along(v_rbi), labels = abbreviate(v_rbi, 12), las = 2, cex.axis = 0.8)
+legend("topright", legend = levels(rbi$categoria_banco), col = cols_cat[levels(rbi$categoria_banco)], lty = 1, lwd = 2, bty = "n", cex = 0.75)
+```
+
+Las líneas se parecen por categoría pero también se mezclan. Para no
+juzgar a ojo, se mide qué parte de la variación de cada variable (en `z` de `log`) **explica
+el tipo de banco** ($R^2$ de una regresión sobre la categoría):
+
+```{r, eta2}
+eta2 <- sapply(c(v_rbi), function(v) summary(lm(scale(log1p(rbi[[v]])) ~ rbi$categoria_banco))$r.squared)
+round(100 * eta2, 0)
+```
+
+El tipo de banco explica entre `r coma(100 * min(eta2), 0)` % y `r coma(100 * max(eta2), 0)` % de la variación de cada
+variable: es una fuente **clara pero parcial** de estructura. Dentro de cada categoría
+hay mucha diversidad (el sintético, con el tipo de tarjeta, mostraba algo
+parecido en el tamaño pero no en el riesgo).
+
+------------------------------------------------------------------------
+
+# Módulo 9: Vector de Medias, Centroide y el Límite de la Distancia Euclidiana (S06)
+
+```{r, centroide}
+mu <- colMeans(log1p(rbi[v_rbi])); round(mu, 2)
+# Distancia euclidiana de cada banco-mes al centroide, sin y con estandarizar
+Xl <- log1p(rbi[v_rbi]); Zl <- scale(Xl)
+d_euc  <- sqrt(rowSums(sweep(as.matrix(Xl), 2, mu)^2))
+d_euc_z <- sqrt(rowSums(Zl^2))
+c(cor_distancias = cor(d_euc, d_euc_z))
+```
+
+Sin estandarizar, manda la variable de mayor varianza: `r names(which.max(apply(Xl, 2, var)))` aporta
+`r coma(100 * max(apply(Xl, 2, var)) / sum(apply(Xl, 2, var)), 0)` % de la varianza total, aun después del `log`.
+Estandarizar reparte el peso por igual (las dos distancias tienen correlación `r coma(cor(d_euc, d_euc_z), 2)`, no 1). Los **diez** banco-meses más lejanos del centroide (en z):
+
+```{r, lejanos}
+o <- order(d_euc_z, decreasing = TRUE)[1:10]
+data.frame(rbi[o, c("fecha", "banco", "categoria_banco")], distancia_z = round(d_euc_z[o], 2), row.names = NULL)
+```
+
+## El límite de la distancia euclidiana
+
+La euclidiana **ignora que las variables están correlacionadas**: trata igual
+un desvío a lo largo de la dirección en que las variables se mueven juntas
+que un desvío en contra. La distancia de Mahalanobis (Módulo 13) corrige eso.
+
+------------------------------------------------------------------------
+
+# Módulo 10: Dispersión y Dependencia — la Matriz de Covarianzas (S07)
+
+La covarianza mide cuánto se mueven juntas dos variables, pero depende de las
+unidades; la **correlación** es la covarianza de las variables estandarizadas.
+Dos números resumen toda la matriz: la **varianza total** (la traza) y la
+**varianza generalizada** (el determinante). Si el determinante de la matriz de
+correlaciones es casi cero, una variable se puede reconstruir con las otras.
+
+```{r, covarianza}
+R6 <- cor(log1p(rbi[v_rbi])); R5 <- cor(log1p(rbi[v_pca]))
+data.frame(variables = c("las 6 (con gasto)", "las 5 (sin gasto)"),
+           determinante = c(det(R6), det(R5)),
+           menor_autovalor = c(min(eigen(R6)$values), min(eigen(R5)$values)),
+           mayor_correlacion = c(max(abs(R6[upper.tri(R6)])), max(abs(R5[upper.tri(R5)]))))
+round(eigen(R5)$values, 3)
+```
+
+Con las seis variables el menor autovalor es `r coma(min(eigen(R6)$values), 3)`: la matriz está **a un paso de ser
+singular**. La causa es la identidad del Módulo 1: el gasto por tarjeta es
+exactamente transacciones por tarjeta por ticket. Con logaritmos esa identidad se vuelve **lineal**,
+$\log g=\log t+\log k$, y entonces la dependencia es exacta:
+
+```{r, identidad_log}
+Xlog <- log(rbi[c("gasto_por_tarjeta", "tx_por_tarjeta", "ticket")])
+c(menor_autovalor_con_log = min(eigen(cor(Xlog))$values))     # cero salvo el error de redondeo
+```
+
+Es el mismo problema del informe sintético, donde `Monthly_Spending` era la suma
+exacta de siete categorías: una columna repetida hace que una dirección tenga
+**varianza cero** y que la matriz no se pueda invertir (Mahalanobis la necesita
+invertida). La solución es la misma: **el gasto sale del PCA y queda como variable
+suplementaria**. Con las cinco restantes el menor autovalor sube a `r coma(min(eigen(R5)$values), 3)`.
+
+```{r, covarianza5}
+S5 <- cov(log1p(rbi[v_pca]))
+round(S5, 3)
+c(varianza_total = sum(diag(S5)), varianza_generalizada = det(S5))
+round(100 * diag(S5) / sum(diag(S5)), 1)      # parte de la varianza total de cada variable
+```
+
+La varianza total (`r coma(sum(diag(S5)), 2)`) se reparte desigual: `avance_por_tarjeta` se lleva el
+`r coma(100 * S5["avance_por_tarjeta", "avance_por_tarjeta"] / sum(diag(S5)), 0)` %. Por eso se estandariza antes del PCA: si no, esa variable mandaría.
+
+------------------------------------------------------------------------
+
+# Módulo 11: Variable Aleatoria Multivariante — Distribución Conjunta y Marginales (S08 & S09)
+
+Aquí cambiamos de matriz: las variables categóricas viven en el **Findex**
+(personas). Usamos las frecuencias **ponderadas** con el peso muestral.
+
+```{r, funciones_findex}
+wprop <- function(x, w) sum(w * x, na.rm = TRUE) / sum(w[!is.na(x)])
+n_eff <- function(w) sum(w)^2 / sum(w^2)                      # tamaño efectivo (Kish)
+wilson <- function(p, n) { z <- 1.96; c1 <- (p + z^2 / (2 * n)) / (1 + z^2 / n); h <- z * sqrt(p * (1 - p) / n + z^2 / (4 * n^2)) / (1 + z^2 / n); c(c1 - h, c1 + h) }
+fx$tarjeta <- ifelse(is.na(fx$tiene_tarjeta_credito), 0, fx$tiene_tarjeta_credito)   # vacío = sin tarjeta (coincide con la cifra oficial, Módulo 2)
+
+fx$tiene_tc <- factor(fx$tarjeta, levels = c(0, 1), labels = c("sin tarjeta", "con tarjeta"))
+tc <- fx[!is.na(fx$tarjeta) & fx$tarjeta == 1, ]
+pen <- wprop(fx$tarjeta, fx$peso)
+c(penetracion = pen, n_con_tarjeta = nrow(tc), n_efectivo_todos = n_eff(fx$peso[!is.na(fx$tarjeta)]))
+```
+
+## Distribución conjunta sexo × tarjeta
+
+```{r, conjunta}
+ctab <- xtabs(peso ~ sexo + tiene_tc, fx[!is.na(fx$tarjeta), ])
+round(100 * prop.table(ctab), 2)                  # conjunta (% de todos los adultos)
+round(100 * prop.table(ctab, 1), 2)               # condicional por fila: P(tarjeta | sexo)
+```
+
+La **conjunta** dice qué parte de **todos** los adultos es "mujer con tarjeta"; la
+**marginal** de la tarjeta es `r pct(pen, 2)`. La conjunta casilla por casilla no es
+igual al producto de las marginales; esa diferencia es lo que mide la dependencia:
+
+```{r, conjunta_vs_producto}
+pj <- prop.table(ctab); prod_m <- outer(rowSums(pj), colSums(pj))
+round(100 * (pj - prod_m), 3)
+```
+
+## Edad × tarjeta y quintil × tarjeta
+
+```{r, conjunta_edad}
+cat_edad <- xtabs(peso ~ grupo_edad + tiene_tc, fx[!is.na(fx$tarjeta), ])
+cat_edad <- cat_edad[c("<=30", "31-45", ">45"), ]
+round(100 * prop.table(cat_edad, 1), 2)
+ctq <- xtabs(peso ~ quintil_ingreso + tiene_tc, fx[!is.na(fx$tarjeta), ])
+round(100 * prop.table(ctq, 1), 2)
+```
+
+```{r, barras_penetracion, fig.width = 10, fig.height = 4}
+par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+barplot(100 * prop.table(ctab, 1)[, "con tarjeta"], col = c("tomato", "steelblue"), main = "% con tarjeta por sexo", ylab = "%")
+barplot(100 * prop.table(cat_edad, 1)[, "con tarjeta"], col = "darkseagreen", main = "% con tarjeta por edad", ylab = "%")
+barplot(100 * prop.table(ctq, 1)[, "con tarjeta"], col = "goldenrod", main = "% con tarjeta por quintil de ingreso", ylab = "%", xlab = "quintil (5 = más rico)")
+```
+
+## Marginales de quienes **sí** tienen tarjeta
+
+```{r, marginales_tc}
+m_sexo  <- tapply(tc$peso, tc$sexo, sum) / sum(tc$peso)
+m_edad  <- (tapply(tc$peso, tc$grupo_edad, sum) / sum(tc$peso))[c("<=30", "31-45", ">45")]
+m_quint <- tapply(tc$peso, tc$quintil_ingreso, sum) / sum(tc$peso)
+rbind(sexo = round(100 * m_sexo, 1))
+rbind(edad = round(100 * m_edad, 1)); rbind(quintil = round(100 * m_quint, 1))
+```
+
+## Conclusión del módulo
+
+Los cruces muestran dependencia **con sentido**: la penetración
+sube con el ingreso (del quintil 1 al 5), es mayor en hombres que en mujeres y
+cambia con la edad. Con solo `r nrow(tc)` tarjetahabientes, cada cifra tiene un
+margen de error grande (Módulo 14 pone intervalos).
+
+------------------------------------------------------------------------
+
+# Módulo 12: Distribución Condicional e Independencia (S10)
+
+## Probabilidad condicional $P(\text{tarjeta}\mid\text{grupo})$ con intervalo
+
+```{r, condicional}
+cond <- function(v) {
+  g <- sort(unique(fx[[v]][!is.na(fx$tarjeta)]))
+  do.call(rbind, lapply(g, function(k) {
+    d <- fx[!is.na(fx$tarjeta) & fx[[v]] == k, ]; p <- wprop(d$tarjeta, d$peso); ci <- wilson(p, n_eff(d$peso))
+    data.frame(variable = v, grupo = k, n = nrow(d), p = round(100 * p, 1), ic_bajo = round(100 * ci[1], 1), ic_alto = round(100 * ci[2], 1))
+  }))
+}
+cond_tab <- rbind(cond("sexo"), cond("grupo_edad"), cond("quintil_ingreso"), cond("zona"), cond("educacion"))
+cond_tab
+cq <- cond_tab[cond_tab$variable == "quintil_ingreso", ]
+```
+
+El **intervalo de Wilson** usa el tamaño efectivo (descuenta el efecto de los pesos).
+Los intervalos son **anchos**: el del quintil 1 va de `r coma(cq$ic_bajo[1], 1)` % a `r coma(cq$ic_alto[1], 1)` % y el del quintil 2 de
+`r coma(cq$ic_bajo[2], 1)` % a `r coma(cq$ic_alto[2], 1)` %, así que `r ifelse(cq$ic_alto[1] >= cq$ic_bajo[2] & cq$ic_alto[2] >= cq$ic_bajo[1], "se solapan: no se puede afirmar que el quintil 1 y el 2 difieran", "no se solapan")`. El quintil 5 (`r coma(cq$ic_bajo[5], 1)` % a `r coma(cq$ic_alto[5], 1)` %) sí queda separado de los dos primeros.
+
+## Independencia: ji-cuadrado
+
+```{r, independencia}
+indep <- function(v) { t <- table(fx[[v]], fx$tarjeta); r <- suppressWarnings(chisq.test(t)); c(variable = v, chi2 = round(r$statistic, 1), gl = r$parameter, p_valor = signif(r$p.value, 3)) }
+ind <- t(sapply(c("sexo", "grupo_edad", "quintil_ingreso", "zona", "educacion"), indep)); ind
+```
+
+Al 5 % se rechaza la independencia entre tener tarjeta y
+`r paste(rownames(ind)[as.numeric(ind[, "p_valor"]) < 0.05], collapse = ", ")`; **no** se rechaza con
+`r ifelse(any(as.numeric(ind[, "p_valor"]) >= 0.05), paste(rownames(ind)[as.numeric(ind[, "p_valor"]) >= 0.05], collapse = ", "), "ninguna")` (p = `r paste(ind[as.numeric(ind[, "p_valor"]) >= 0.05, "p_valor"], collapse = ", ")`).
+Estas pruebas usan los conteos **sin ponderar**; el modelo logístico ponderado del Módulo 14 las matiza, porque mira todas las variables a la vez.
+
+## Condicional en la matriz del RBI: $E[\text{gasto}\mid\text{categoría}]$
+
+```{r, condicional_rbi}
+aggregate(cbind(gasto = gasto_por_tarjeta, ticket, pct_online, avance = avance_por_tarjeta) ~ categoria_banco, rbi, median)
+```
+
+Las **medianas condicionales** cambian con la categoría: el avance por tarjeta va de
+₹`r coma(min(tapply(rbi$avance_por_tarjeta, rbi$categoria_banco, median)), 0)` a ₹`r coma(max(tapply(rbi$avance_por_tarjeta, rbi$categoria_banco, median)), 0)` y el % online de
+`r coma(min(tapply(rbi$pct_online, rbi$categoria_banco, median)), 0)` % a `r coma(max(tapply(rbi$pct_online, rbi$categoria_banco, median)), 0)` %. En el sintético, el tipo de tarjeta también separaba el
+**tamaño** del cliente; lo que no se puede comprobar con datos reales es si separa el
+**riesgo**, porque no hay puntaje por cliente.
+
+------------------------------------------------------------------------
+
+# Módulo 13: Normal Multivariante, Distancia de Mahalanobis y Gráfico Q-Q
+
+Se usan las cinco variables del PCA (sin el gasto, Módulo 10) con `log(1+x)`.
+
+## Normalidad univariada
+
+```{r, normalidad}
+sw <- sapply(v_pca, function(v) { x <- log1p(rbi[[v]]); c(asim = asim(x), shapiro_p = shapiro.test(sample(x, 1000))$p.value) })
+round(t(sw), 4)
+```
+
+Ninguna variable es normal ni con `log`: los p-valores de Shapiro-Wilk son
+prácticamente cero (con 1.000 datos esa prueba rechaza hasta desvíos pequeños).
+De Mahalanobis interesa menos la normalidad exacta que **la forma de la nube**.
+
+## Distancia de Mahalanobis
+
+$D^2_i=(\mathbf{x}_i-\bar{\mathbf{x}})^\top \mathbf{S}^{-1}(\mathbf{x}_i-\bar{\mathbf{x}})$.
+Si los datos fueran normal multivariante, $D^2\sim\chi^2_p$ con $p=$ `r length(v_pca)`.
+
+```{r, mahalanobis, fig.width = 11, fig.height = 5}
+Xm <- log1p(rbi[v_pca]); d2 <- mahalanobis(Xm, colMeans(Xm), cov(Xm)); corte <- qchisq(0.99, length(v_pca))
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+hist(d2, breaks = 60, freq = FALSE, col = "grey85", border = "white", main = "D² frente a χ² teórica", xlab = "D²")
+curve(dchisq(x, length(v_pca)), add = TRUE, col = "firebrick", lwd = 2); abline(v = corte, lty = 2)
+qqplot(qchisq(ppoints(length(d2)), length(v_pca)), d2, pch = 16, cex = 0.5, xlab = "Cuantiles χ²", ylab = "D² observada", main = "Q-Q de Mahalanobis"); abline(0, 1, col = "firebrick")
+raros <- d2 > corte
+c(casos_raros = sum(raros), pct = round(100 * mean(raros), 1), esperado_si_normal_pct = 1)
+```
+
+Si fueran normales se esperaría marcar el **1 %** de los casos; se marca el
+`r coma(100 * mean(raros), 1)` %, o sea `r coma(mean(raros) / 0.01, 1)` veces más: la cola es más pesada que la de una
+normal. En el sintético se marcaba el 3,3 % (1.641 de 50.000).
+
+## ¿Quiénes son los casos raros?
+
+```{r, quienes_raros}
+top_raros <- head(sort(table(rbi$banco[raros]), decreasing = TRUE), 6); top_raros
+tab <- table(rbi$categoria_banco, raros); round(100 * prop.table(tab, 1)[, "TRUE"], 1)
+```
+
+Tres bancos (`r paste(names(top_raros)[1:3], collapse = ", ")`) suman `r sum(top_raros[1:3])` de los `r sum(raros)` casos
+(`r coma(100 * sum(top_raros[1:3]) / sum(raros), 0)` %), y en la categoría de bancos pequeños financieros se marca el
+`r coma(100 * prop.table(tab, 1)["Small Finance Banks", "TRUE"], 0)` % de las filas. Un banco que aparece una y otra vez
+es un **patrón del banco**, no una captura equivocada aislada; sin acceso a la fuente
+original no se puede confirmar más. Los casos se **marcan y se estudian, no se borran**, igual que
+en el informe sintético.
+
+------------------------------------------------------------------------
+
+# Módulo 14: Pruebas de Hipótesis
+
+## ¿Las variables dependen de la categoría del banco? (Kruskal-Wallis y MANOVA)
+
+```{r, kruskal}
+k_fila <- sapply(v_rbi, function(v) signif(kruskal.test(rbi[[v]] ~ rbi$categoria_banco)$p.value, 3)); k_fila
+```
+
+Con el banco-mes como unidad, todas las variables difieren por categoría. Pero las
+observaciones **no son independientes** (el mismo banco se repite hasta
+`r max(table(rbi$banco))` veces), así que esos p-valores son **demasiado optimistas**. Para ser honestos se
+repite con **un dato por banco** (promedio de los últimos 12 meses):
+
+```{r, kruskal_banco}
+k_banco <- sapply(v_rbi, function(v) signif(kruskal.test(bco[[v]] ~ bco$categoria_banco)$p.value, 3)); k_banco
+table(bco$categoria_banco)
+```
+
+Con solo `r nrow(bco)` bancos, `r sum(k_banco < 0.05)` de las `r length(k_banco)` variables siguen siendo significativas al 5 %
+(`r paste(names(k_banco)[k_banco < 0.05], collapse = ", ")`), y las demás no. Esa es la lección de la dependencia entre filas: el tamaño de
+muestra real es el número de bancos, no el de banco-meses.
+
+```{r, manova}
+m <- manova(as.matrix(log1p(rbi[v_pca])) ~ rbi$categoria_banco)
+summary(m, test = "Wilks")
+```
+
+La MANOVA (todas las variables a la vez) también rechaza que las cuatro categorías tengan el
+mismo vector de medias, con la misma salvedad de la dependencia entre filas.
+
+## ¿Cambió algo entre 2022 y 2026?
+
+```{r, tendencia}
+rbi$anio <- as.integer(format(rbi$fecha, "%Y"))
+tend <- aggregate(cbind(gasto_por_tarjeta, tx_por_tarjeta, ticket, pct_online) ~ anio, rbi, median)
+cbind(tend, meses = as.vector(table(rbi$anio)) / length(unique(rbi$banco)))
+```
+
+Entre 2022 y 2025 la mediana de **transacciones por tarjeta** pasó de
+`r coma(tend$tx_por_tarjeta[tend$anio == 2022], 2)` a `r coma(tend$tx_por_tarjeta[tend$anio == 2025], 2)`, y el **gasto por tarjeta** de
+₹`r coma(tend$gasto_por_tarjeta[tend$anio == 2022], 0)` a ₹`r coma(tend$gasto_por_tarjeta[tend$anio == 2025], 0)`, mientras el **ticket** cambió de
+₹`r coma(tend$ticket[tend$anio == 2022], 0)` a ₹`r coma(tend$ticket[tend$anio == 2025], 0)`: se compra más seguido y con importes menores. (2026 solo tiene tres meses.) El
+sintético es una **foto** sin fecha: no puede reproducir esta dinámica.
+
+## ¿Quién tiene tarjeta? Modelo logístico ponderado (Findex)
+
+```{r, logit}
+fx$mujer <- as.integer(fx$sexo == "Mujer"); fx$urbana <- as.integer(fx$zona == "Urbana")
+fit <- glm(tarjeta ~ mujer + edad + quintil_ingreso + urbana, data = fx, family = quasibinomial, weights = peso)
+orci <- round(cbind(OR = exp(coef(fit)), exp(confint.default(fit))), 3); orci
+sin_efecto <- rownames(orci)[-1][orci[-1, 2] <= 1 & orci[-1, 3] >= 1]
+```
+
+Cada fila es un **cociente de probabilidades (odds ratio)**: subir un quintil de ingreso
+multiplica las probabilidades de tener tarjeta por `r coma(orci["quintil_ingreso", "OR"], 2)` y ser mujer las
+multiplica por `r coma(orci["mujer", "OR"], 2)`, controlando por las demás variables. Un intervalo que
+**incluye el 1** indica que no se distingue del azar con esta muestra: ocurre con
+`r ifelse(length(sin_efecto) > 0, paste(sin_efecto, collapse = ", "), "ninguna variable")`. (La edad queda en el límite: su intervalo termina en `r orci["edad", 3]`.)
+
+## Dos proporciones: hombres y mujeres con tarjeta (sin ponderar)
+
+```{r, prop_test}
+x <- tapply(fx$tarjeta, fx$sexo, sum); n <- tapply(fx$tarjeta, fx$sexo, length)
+prop.test(x, n)
+```
+
+## Conclusión del módulo
+
+Con el banco-mes como unidad **todo sale significativo**; con un dato por banco, solo
+`r sum(k_banco < 0.05)` de `r length(k_banco)` variables. Un p-valor pequeño con filas repetidas es una **ilusión de
+precisión**. En el Findex pasa lo contrario: con `r nrow(tc)` tarjetahabientes los intervalos son anchos y
+solo el ingreso y el sexo se separan con claridad.
+
+------------------------------------------------------------------------
+
+# Módulo 15: Preparación de Datos para PCA y Clustering
+
+## Qué entra, qué se transforma
+
+```{r, preparacion}
+M <- rbi[v_pca]
+c(det_R_original = det(cor(M)), det_R_log = det(cor(log1p(M))))
+data.frame(variable = v_pca, asim_original = round(sapply(M, asim), 2), asim_log = round(sapply(log1p(M), asim), 2), row.names = NULL)
+```
+
+- **Sale `gasto_por_tarjeta`** del PCA: es transacciones × ticket (Módulo 10). Se conserva como
+  variable **suplementaria**: no construye las componentes, pero se proyecta sobre ellas para leerlas.
+- **Se conservan** retiros ATM y avance en efectivo: su correlación con `log` es
+  `r coma(cor(log1p(M$retiros_atm_por_100_tarjetas), log1p(M$avance_por_tarjeta)), 2)`, alta pero no una identidad.
+- **Se transforma** con `log1p`: la asimetría baja (en valor absoluto) en `r paste(v_pca[ab_log[v_pca]], collapse = ", ")`, pero en `r paste(v_pca[!ab_log[v_pca]], collapse = ", ")` la cola pasa al lado opuesto. Se aplica igual a todas por uniformidad.
+- **Se estandariza** con `scale()`: PCA sobre la **matriz de correlaciones**.
+
+```{r, gold_check}
+perfil <- read.csv(file.path(dir_real, "gold/perfil_variables.csv"))
+perfil <- perfil[perfil$tabla == "rbi_banco_mes_gold" & perfil$variable %in% v_rbi, ]
+cruce <- data.frame(variable = perfil$variable, media_python = perfil$media, media_R = sapply(rbi[perfil$variable], mean))
+cruce$coincide <- abs(cruce$media_python - cruce$media_R) < 1e-6 * abs(cruce$media_R)
+cruce
+```
+
+`perfil_variables.csv` lo escribe Python (`pipeline_06_perfil.py`) y sirve de
+comprobación cruzada: las medias de R `r ifelse(all(cruce$coincide), "coinciden", "NO coinciden")` con las de Python en las `r nrow(cruce)` variables.
+
+**Resumen de la preparación:** `r nrow(rbi)` filas × `r length(v_pca)` columnas, `log1p`, estandarizadas, sin
+faltantes; el gasto como suplementaria. La capa **gold** (Python) ya dejó la matriz lista.
+
+------------------------------------------------------------------------
+
+# Módulo 16: Componentes Principales I — ¿Un Número o Varios?
+
+```{r, pca}
+Zp <- scale(log1p(rbi[v_pca])); pca <- prcomp(Zp)
+# Orientación (el signo de una componente es arbitrario): C1 positivo = más efectivo; C2 positivo = más ticket
+sg <- c(if (pca$rotation["avance_por_tarjeta", 1] < 0) -1 else 1, if (pca$rotation["ticket", 2] < 0) -1 else 1, 1)
+eig <- pca$sdev^2; prop <- eig / sum(eig)
+data.frame(componente = paste0("C", seq_along(eig)), autovalor = round(eig, 3), varianza = round(100 * prop, 1), acumulada = round(100 * cumsum(prop), 1))
+```
+
+```{r, scree, fig.width = 9, fig.height = 4.5}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot(eig, type = "b", pch = 16, xlab = "Componente", ylab = "Autovalor", main = "Gráfico de sedimentación"); abline(h = 1, lty = 2, col = "firebrick")
+barplot(100 * cumsum(prop), names.arg = paste0("C", seq_along(eig)), col = "steelblue", main = "Varianza acumulada (%)", ylab = "%"); abline(h = 80, lty = 2)
+```
+
+La regla de Kaiser ($\lambda>1$) sugiere **`r sum(eig > 1)`** componentes y el codo del gráfico cae después de la segunda. Con
+**dos** se llega al `r pct(sum(prop[1:2]))` de la información (la C1 sola guarda `r pct(prop[1])`); una tercera agregaría
+`r pct(prop[3])` y para el 80 % harían falta tres. En el sintético (21 variables) la C1 guardaba el 50 %.
+
+## Pesos (cargas) y variable suplementaria
+
+```{r, cargas}
+carg <- pca$rotation[, 1:3] %*% diag(sg); colnames(carg) <- paste0("C", 1:3)
+# Suplementaria: el gasto (en z de log) proyectado sobre las componentes = su correlación con ellas
+supl <- as.vector(cor(scale(log1p(rbi$gasto_por_tarjeta)), pca$x[, 1:3] %*% diag(sg)))
+round(rbind(carg, gasto_por_tarjeta_suplementaria = supl), 2)
+```
+
+```{r, cargas_plot, fig.width = 10, fig.height = 4.5}
+par(mfrow = c(1, 3), mar = c(4, 9, 3, 1))
+for (j in 1:3) barplot(rev(carg[, j]), horiz = TRUE, las = 1, col = ifelse(rev(carg[, j]) > 0, "steelblue", "tomato"), main = paste0("C", j, " (", round(100 * prop[j], 1), " %)"), cex.names = 0.8)
+```
+
+**Lectura de las componentes:**
+
+- **C1 = «efectivo frente a digital»** (`r pct(prop[1])`). Pesa positivo en retiros ATM y avance en efectivo (`r coma(carg["retiros_atm_por_100_tarjetas", 1], 2)` y `r coma(carg["avance_por_tarjeta", 1], 2)`) y negativo en `pct_online` (`r coma(carg["pct_online", 1], 2)`) y en transacciones: separa los bancos cuyos clientes sacan efectivo de los que compran online.
+- **C2 = «ticket frente a frecuencia»** (`r pct(prop[2])`). El ticket pesa `r coma(carg["ticket", 2], 2)` y las transacciones por tarjeta `r coma(carg["tx_por_tarjeta", 2], 2)`: opone pocas compras grandes a muchas pequeñas. El gasto suplementario se correlaciona `r coma(supl[1], 2)` con C1 y `r coma(supl[2], 2)` con C2, pero **`r coma(supl[3], 2)` con la C3**: el gasto por tarjeta se mueve sobre todo con la frecuencia de compra, que las dos primeras componentes no recogen.
+- **C3 = «frecuencia»** (`r pct(prop[3])`, no se retiene): las transacciones por tarjeta pesan `r coma(carg["tx_por_tarjeta", 3], 2)`.
+
+El sintético tenía **C1 = tamaño del cliente** (dinero) y **C2 = riesgo** (puntaje). En el
+real **la primera dimensión no es de tamaño sino de tipo de uso** de la tarjeta
+(efectivo frente a digital), que en el sintético ni existe como eje.
+
+------------------------------------------------------------------------
+
+# Módulo 17: Componentes Principales II — el Mapa de la Cartera
+
+## Mapa de banco-meses
+
+```{r, mapa_pca, fig.width = 10, fig.height = 6.5}
+sc <- pca$x[, 1:2] %*% diag(sg[1:2])
+plot(sc[, 1], sc[, 2], pch = 16, cex = 0.6, col = adjustcolor(cols_cat[as.character(rbi$categoria_banco)], 0.5), xlab = paste0("C1 efectivo vs digital (", round(100 * prop[1], 1), " %)"), ylab = paste0("C2 ticket vs frecuencia (", round(100 * prop[2], 1), " %)"), main = "Mapa de la cartera de bancos (cada punto = un banco en un mes)")
+abline(h = 0, v = 0, lty = 3)
+legend("topright", legend = levels(rbi$categoria_banco), col = cols_cat[levels(rbi$categoria_banco)], pch = 16, bty = "n")
+eta_c <- sapply(1:2, function(j) summary(lm(sc[, j] ~ rbi$categoria_banco))$r.squared); round(100 * eta_c, 0)
+cent <- aggregate(sc, list(categoria = rbi$categoria_banco), mean); names(cent)[2:3] <- c("C1", "C2"); cent[2:3] <- round(cent[2:3], 2); cent
+```
+
+El tipo de banco explica el `r coma(100 * eta_c[1], 0)` % de la variación en C1 y el `r coma(100 * eta_c[2], 0)` % en C2: la categoría **sí
+ordena el mapa, sobre todo en el eje de efectivo** (los públicos quedan en `C1 =` `r coma(cent$C1[cent$categoria == "Public Sector Banks"], 2)` y los extranjeros en `r coma(cent$C1[cent$categoria == "Foreign Banks"], 2)`), pero hay mucha
+dispersión dentro de cada categoría.
+
+## Mapa por banco (promedio de los últimos 12 meses)
+
+```{r, mapa_banco, fig.width = 10, fig.height = 7}
+Zb <- scale(log1p(bco[v_pca])); pb <- prcomp(Zb)
+sgb <- c(if (pb$rotation["avance_por_tarjeta", 1] < 0) -1 else 1, if (pb$rotation["ticket", 2] < 0) -1 else 1)
+sb <- pb$x[, 1:2] %*% diag(sgb)
+plot(sb, pch = 16, col = cols_cat[as.character(bco$categoria_banco)], xlab = "C1 (efectivo vs digital)", ylab = "C2 (ticket vs frecuencia)", main = paste0("Mapa de los ", nrow(bco), " bancos (últimos 12 meses)"), cex = 1.4)
+text(sb, labels = abbreviate(bco$banco, 14), pos = 3, cex = 0.55); abline(h = 0, v = 0, lty = 3)
+legend("topright", legend = levels(rbi$categoria_banco), col = cols_cat[levels(rbi$categoria_banco)], pch = 16, bty = "n")
+```
+
+Con un punto por banco el mapa se lee mejor y es la versión **honesta** (30 bancos, no 1.340
+filas repetidas). A diferencia del sintético, donde la nube era un continuo sin
+valles y los tipos de tarjeta se separaban en tamaño pero no en riesgo, aquí los bancos se reparten por el mapa según su perfil de uso.
+
+## PCA de los distritos (BSR 2023)
+
+```{r, pca_bsr, fig.width = 10, fig.height = 5}
+pbsr <- prcomp(scale(bsr[v_bsr])); prop_b <- pbsr$sdev^2 / sum(pbsr$sdev^2)
+round(rbind(varianza = 100 * prop_b, acumulada = 100 * cumsum(prop_b)), 1)
+round(pbsr$rotation[, 1:3], 2)
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+plot(pbsr$x[, 1], pbsr$x[, 2], pch = 16, cex = 0.5, col = adjustcolor("darkgreen", 0.5), xlab = paste0("C1 (", round(100 * prop_b[1], 1), " %)"), ylab = paste0("C2 (", round(100 * prop_b[2], 1), " %)"), main = "Distritos de India")
+barplot(rev(pbsr$rotation[, 1]), horiz = TRUE, las = 1, col = "darkseagreen", main = "Pesos de la C1", cex.names = 0.7)
+```
+
+En los distritos, la C1 (`r pct(prop_b[1] , 0)`) mezcla cuentas, cupo por cuenta y zona urbana: es un eje de **tamaño y
+urbanización del mercado**. La C2 (`r pct(prop_b[2], 0)`) la forman el saldo por cuenta y la utilización (con pesos
+`r coma(pbsr$rotation["saldo_por_cuenta", 2], 2)` y `r coma(pbsr$rotation["utilizacion", 2], 2)`): es un eje de **exposición**. Como en el sintético, el tamaño y la
+exposición van en ejes **separados**; la diferencia es que aquí son distritos, no clientes.
+
+------------------------------------------------------------------------
+
+# Módulo 18: Análisis Factorial — ¿Hay Algo Detrás de las Variables?
+
+El análisis factorial supone que las variables observadas son combinaciones de pocos
+**factores ocultos** más ruido propio de cada una. Antes de ajustarlo se comprueba
+si las variables comparten información (KMO y Bartlett).
+
+```{r, factorial}
+Xf <- log1p(rbi[v_pca])
+kmo <- psych::KMO(Xf); bart <- psych::cortest.bartlett(cor(Xf), n = nrow(Xf))
+c(KMO_global = round(kmo$MSA, 2), bartlett_chi2 = round(bart$chisq, 0), p = signif(bart$p.value, 3))
+round(kmo$MSAi, 2)
+```
+
+El **KMO** global es `r coma(kmo$MSA, 2)`: `r ifelse(kmo$MSA >= 0.7, "bueno", "en el borde del mínimo aceptable (0,6)")`. Es un resultado mediocre: las variables comparten
+poco, por eso el factorial es aquí solo un complemento del PCA. La prueba de **Bartlett** rechaza que la matriz de correlaciones sea la identidad, es
+decir, hay algo de estructura común.
+
+```{r, fa}
+fa2 <- psych::fa(Xf, nfactors = 2, rotate = "varimax", fm = "ml")
+print(fa2$loadings, cutoff = 0.3)
+round(fa2$communality, 2)
+```
+
+```{r, fa_plot, fig.width = 6.5, fig.height = 5}
+cf <- unclass(fa2$loadings)
+plot(cf[, 1], cf[, 2], pch = 16, xlim = c(-1, 1), ylim = c(-1, 1), xlab = "Factor 1", ylab = "Factor 2", main = "Cargas factoriales (varimax)"); abline(h = 0, v = 0, lty = 3)
+text(cf[, 1], cf[, 2], labels = abbreviate(v_pca, 10), pos = 3, cex = 0.7)
+```
+
+El **factor 1** carga sobre todo en retiros ATM y avance en efectivo (`r coma(cf["retiros_atm_por_100_tarjetas", 1], 2)` y `r coma(cf["avance_por_tarjeta", 1], 2)`) y
+en contra de `pct_online` (`r coma(cf["pct_online", 1], 2)`): es el mismo eje de **efectivo frente a digital** del PCA. El **factor 2** lo domina el
+ticket (`r coma(cf["ticket", 2], 2)`): es el eje de **tamaño de la compra**. Las comunalidades de `tx_por_tarjeta` y
+`pct_online` son bajas (`r coma(fa2$communality["tx_por_tarjeta"], 2)` y `r coma(fa2$communality["pct_online"], 2)`): una parte grande de su variación **no** es común con las demás. En el
+sintético los dos factores eran **capacidad** (cuánto por vez) y **frecuencia** (cuántas veces) y no veían el riesgo; aquí el factor dominante es otro: el tipo de uso.
+
+------------------------------------------------------------------------
+
+# Módulo 19: Contraste entre el Dataset Sintético y los Datos Reales
+
+Este es el módulo que justifica todo el informe. Se compara de seis maneras:
+**nivel**, **forma**, **estructura de correlaciones**, **componentes
+principales**, **demografía** y **puntaje de crédito**.
+
+> **Advertencia de comparabilidad.** El sintético tiene una fila por
+> **cliente**; los datos reales tienen una fila por **banco** o **distrito**.
+> Un promedio de miles de clientes es **mucho menos disperso** que un cliente
+> suelto. Por eso las comparaciones de **nivel y de dispersión** no son directas y
+> se hacen con precaución; la **estructura** (signos y orden de las correlaciones,
+> forma) sí es comparable en espíritu.
+
+```{r, sintetico_preparado}
+s <- data.frame(
+  gasto_por_tarjeta = sint$Monthly_Spending, tx_por_tarjeta = sint$Monthly_Transactions, ticket = sint$Avg_Transaction_Value,
+  pct_online = 100 * sint$Online_Shopping_Spending / sint$Monthly_Spending, avance_por_tarjeta = sint$Cash_Advance_Amount)
+v_com <- c("gasto_por_tarjeta", "tx_por_tarjeta", "ticket", "pct_online", "avance_por_tarjeta")   # variables comparables (5)
+et_s <- c(gasto_por_tarjeta = "Monthly_Spending", tx_por_tarjeta = "Monthly_Transactions", ticket = "Avg_Transaction_Value", pct_online = "Online/Gasto", avance_por_tarjeta = "Cash_Advance_Amount")
+c(clientes_sinteticos = nrow(s), bancos_mes_reales = nrow(rbi), distritos = nrow(bsr), adultos_findex = nrow(fx))
+```
+
+## Nivel: ¿dónde queda el promedio real dentro de la cartera sintética?
+
+Se calcula el **percentil** del valor real dentro de la distribución sintética.
+Si el cliente real promedio cae en el percentil 3, la cartera sintética está
+casi entera por encima.
+
+```{r, nivel}
+real_nac <- c(gasto_por_tarjeta = median(rbi$gasto_por_tarjeta), tx_por_tarjeta = median(rbi$tx_por_tarjeta), ticket = median(rbi$ticket),
+              pct_online = median(rbi$pct_online), avance_por_tarjeta = median(rbi$avance_por_tarjeta))
+nivel <- data.frame(variable = v_com, sintetico_mediana = sapply(s[v_com], median), real_mediana = real_nac,
+  veces = sapply(s[v_com], median) / real_nac, percentil_real_en_sintetico = sapply(v_com, function(v) 100 * mean(s[[v]] <= real_nac[v])), row.names = NULL)
+nivel[-1] <- lapply(nivel[-1], round, 1); nivel
+```
+
+```{r, nivel_bsr}
+sg <- sint[order(sint$Credit_Limit), ]; sg$grupo <- rep(1:200, each = 250)
+sgc <- aggregate(cbind(Credit_Limit, Outstanding_Balance) ~ grupo, sg, sum)
+sgc$utilizacion <- sgc$Outstanding_Balance / sgc$Credit_Limit
+nivel_b <- data.frame(variable = c("Cupo por cuenta (₹)", "Saldo por cuenta (₹)", "Utilización"),
+  sintetico = c(mean(sint$Credit_Limit), mean(sint$Outstanding_Balance), sum(sint$Outstanding_Balance) / sum(sint$Credit_Limit)),
+  real_BSR_mediana = c(median(bsr$cupo_por_cuenta), median(bsr$saldo_por_cuenta), median(bsr$utilizacion)))
+nivel_b$veces <- nivel_b$sintetico / nivel_b$real_BSR_mediana; nivel_b[-1] <- lapply(nivel_b[-1], round, 2); nivel_b
+```
+
+Con medianas, el cliente sintético **gasta unas `r coma(nivel$veces[1], 1)` veces** lo que gasta una tarjeta real, hace
+**unas `r coma(nivel$veces[2], 0)` veces más transacciones** y cada una vale unas `r coma(1 / nivel$veces[3], 0)` veces menos;
+su cupo es `r coma(nivel_b$veces[1], 1)` veces el cupo por cuenta real y su saldo `r coma(nivel_b$veces[2], 1)` veces el saldo real.
+Es un cliente **mucho más intenso**: gasta más, **compra mucho más seguido** y
+con compras **mucho más pequeñas**, y debe bastante más. (Es una comparación de
+orden de magnitud: los reales son bancos y los sintéticos clientes.)
+
+## Forma: asimetría y variación
+
+```{r, forma}
+sk <- data.frame(variable = v_com, asimetria_sintetico = sapply(s[v_com], asim), asimetria_real = sapply(rbi[v_com], asim),
+                 cv_sintetico = sapply(s[v_com], function(x) sd(x) / mean(x)), cv_real = sapply(rbi[v_com], function(x) sd(x) / mean(x)), row.names = NULL)
+sk[-1] <- lapply(sk[-1], round, 2); sk
+```
+
+```{r, forma_densidades, fig.width = 11, fig.height = 4.5}
+par(mfrow = c(1, 3), mar = c(4, 4, 3, 1))
+for (v in c("gasto_por_tarjeta", "ticket", "pct_online")) {
+  zs <- as.numeric(scale(s[[v]])); zr <- as.numeric(scale(rbi[[v]]))
+  plot(density(zr), col = "firebrick", lwd = 2, main = paste(et_s[v], "(z)"), xlab = "desviaciones respecto del promedio", ylim = c(0, max(density(zs)$y, density(zr)$y) * 1.05), xlim = c(-3, 5))
+  lines(density(zs), col = "steelblue", lwd = 2); legend("topright", c("real (bancos)", "sintético (clientes)"), col = c("firebrick", "steelblue"), lwd = 2, bty = "n", cex = 0.8)
+}
+```
+
+Hay un hallazgo contraintuitivo: **el sintético es MÁS
+asimétrico** en gasto, ticket y avance que los bancos reales (asimetría `r coma(sk$asimetria_sintetico[1], 1)` frente a
+`r coma(sk$asimetria_real[1], 1)` en el gasto), salvo en transacciones, donde pasa lo contrario
+(`r coma(sk$asimetria_sintetico[2], 1)` frente a `r coma(sk$asimetria_real[2], 1)`). Pero el real **no es una persona**: es un banco. Un
+promedio de miles de clientes es mucho más simétrico que un cliente. Esto **no
+prueba** que el sintético esté bien ni mal: no se puede comparar asimetría
+de clientes con asimetría de bancos. Lo que sí se puede decir: en lo real el tipo
+de banco explica una parte importante de la variación (Módulo 8) y las formas se
+deben en parte a esa mezcla.
+
+## Estructura de las correlaciones
+
+```{r, correlaciones_comp, fig.width = 11, fig.height = 5}
+R_s5 <- cor(s[v_com]); R_r5 <- cor(rbi[v_com]); colnames(R_s5) <- rownames(R_s5) <- colnames(R_r5) <- rownames(R_r5) <- abbreviate(v_com, 10)
+par(mfrow = c(1, 3))
+corrplot::corrplot(R_s5, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.8, tl.cex = 0.7, tl.col = "black", title = "Sintético", mar = c(0, 0, 2, 0))
+corrplot::corrplot(R_r5, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.8, tl.cex = 0.7, tl.col = "black", title = "Real (bancos)", mar = c(0, 0, 2, 0))
+corrplot::corrplot(R_s5 - R_r5, method = "color", type = "upper", addCoef.col = "black", number.cex = 0.8, tl.cex = 0.7, tl.col = "black", title = "Diferencia (sint. - real)", mar = c(0, 0, 2, 0), is.corr = FALSE, col.lim = c(-1.5, 1.5))
+```
+
+```{r, correlaciones_tabla}
+pares <- t(combn(v_com, 2))
+corr_tab <- data.frame(par = paste(abbreviate(pares[, 1], 9), "~", abbreviate(pares[, 2], 9)),
+  sintetico = round(mapply(function(a, b) cor(s[[a]], s[[b]]), pares[, 1], pares[, 2]), 2),
+  real = round(mapply(function(a, b) cor(rbi[[a]], rbi[[b]]), pares[, 1], pares[, 2]), 2), row.names = NULL)
+corr_tab$mismo_signo <- sign(corr_tab$sintetico) == sign(corr_tab$real)
+corr_tab$diferencia <- corr_tab$sintetico - corr_tab$real
+corr_tab[order(-abs(corr_tab$diferencia)), ]
+comp <- abs(corr_tab$sintetico) >= 0.10 & abs(corr_tab$real) >= 0.10     # pares con relación visible en ambas
+c(pares = nrow(corr_tab), pares_con_relacion_en_ambas = sum(comp), de_ellos_con_el_mismo_signo = sum(comp & corr_tab$mismo_signo),
+  correlacion_entre_las_dos_matrices = round(cor(corr_tab$sintetico, corr_tab$real), 2))
+```
+
+De los `r nrow(corr_tab)` pares, solo `r sum(comp)` tienen una relación visible (|r| ≥ 0,10) en las dos matrices y en
+`r sum(comp & corr_tab$mismo_signo)` el signo coincide. La correlación **entre las dos matrices** es de apenas `r coma(cor(corr_tab$sintetico, corr_tab$real), 2)`: **la estructura de
+correlaciones del sintético se parece poco a la real.**
+
+**Qué sobrevive y qué no:**
+
+- **Sobrevive:** el gasto se explica sobre todo por el **ticket** (sintético
+  `r coma(cor(s$gasto_por_tarjeta, s$ticket), 2)`, real `r coma(cor(rbi$gasto_por_tarjeta, rbi$ticket), 2)`) y
+  menos por el número de transacciones (`r coma(cor(s$gasto_por_tarjeta, s$tx_por_tarjeta), 2)` y `r coma(cor(rbi$gasto_por_tarjeta, rbi$tx_por_tarjeta), 2)`).
+  Esa es la identidad gasto = transacciones × ticket.
+- **No sobrevive:** el **avance en efectivo**. En el sintético sube con el
+  gasto (r = `r coma(cor(s$gasto_por_tarjeta, s$avance_por_tarjeta), 2)`); en la realidad
+  **baja** (r = `r coma(cor(rbi$gasto_por_tarjeta, rbi$avance_por_tarjeta), 2)`). En el sintético el efectivo se asocia al cliente de más gasto;
+  en la realidad se asocia a los bancos públicos (mediana de `r coma(median(rbi$retiros_atm_por_100_tarjetas[rbi$categoria_banco == "Public Sector Banks"]), 2)` retiros por 100 tarjetas
+  frente a `r coma(median(rbi$retiros_atm_por_100_tarjetas[rbi$categoria_banco == "Foreign Banks"]), 2)` en los extranjeros), con menos gasto por tarjeta.
+- **No sobrevive:** el **canal online**. En el sintético `pct_online` no se
+  mueve con ninguna otra variable (su mayor |r| con las demás es `r coma(max(abs(cor(s)["pct_online", -4])), 2)`);
+  en la realidad se mueve con el gasto (r = `r coma(cor(rbi$gasto_por_tarjeta, rbi$pct_online), 2)`), con el ticket (`r coma(cor(rbi$ticket, rbi$pct_online), 2)`) y en contra del avance en efectivo (`r coma(cor(rbi$avance_por_tarjeta, rbi$pct_online), 2)`).
+
+## Componentes principales: ¿cuántas dimensiones hay?
+
+Para que el PCA sea comparable se usan las **cuatro variables comunes que no son
+identidad**: transacciones, ticket, % online y avance en efectivo (el gasto es transacciones × ticket y queda fuera, como en el Módulo 10).
+
+```{r, pca_comparacion}
+v_com4 <- c("tx_por_tarjeta", "ticket", "pct_online", "avance_por_tarjeta")
+pca_s <- prcomp(scale(log1p(s[v_com4]))); pca_r <- prcomp(scale(log1p(rbi[v_com4])))
+ps <- pca_s$sdev^2 / sum(pca_s$sdev^2); pr <- pca_r$sdev^2 / sum(pca_r$sdev^2)
+data.frame(componente = paste0("C", 1:4), sintetico_pct = round(100 * ps, 1), real_pct = round(100 * pr, 1),
+           sintetico_acum = round(100 * cumsum(ps), 1), real_acum = round(100 * cumsum(pr), 1))
+```
+
+```{r, pca_cargas_comp, fig.width = 11, fig.height = 4.5}
+orienta <- function(m) { for (j in seq_len(ncol(m))) if (m[which.max(abs(m[, j])), j] < 0) m[, j] <- -m[, j]; m }   # el mayor peso, positivo
+ca <- cbind(sintetico_C1 = pca_s$rotation[, 1], real_C1 = pca_r$rotation[, 1], sintetico_C2 = pca_s$rotation[, 2], real_C2 = pca_r$rotation[, 2])
+ca <- orienta(ca); rownames(ca) <- abbreviate(v_com4, 10)
+par(mfrow = c(1, 2), mar = c(4, 9, 3, 1))
+barplot(t(ca[, 1:2]), beside = TRUE, horiz = TRUE, las = 1, col = c("steelblue", "firebrick"), main = "Pesos de la C1", legend.text = c("sintético", "real"), args.legend = list(x = "bottomright", bty = "n", cex = 0.8))
+barplot(t(ca[, 3:4]), beside = TRUE, horiz = TRUE, las = 1, col = c("steelblue", "firebrick"), main = "Pesos de la C2")
+round(ca, 2)
+```
+
+```{r, angulo}
+# Ángulo entre las direcciones de las dos primeras componentes (0° = misma dirección)
+ang <- function(a, b) acos(min(1, abs(sum(a * b)))) * 180 / pi
+c(angulo_C1 = round(ang(pca_s$rotation[, 1], pca_r$rotation[, 1]), 1), angulo_C2 = round(ang(pca_s$rotation[, 2], pca_r$rotation[, 2]), 1))
+```
+
+En el real, las dos primeras componentes guardan el `r pct(sum(pr[1:2]), 0)` de la varianza de estas
+cuatro variables; en el sintético, `r pct(sum(ps[1:2]), 0)`: la varianza del sintético está **más repartida** (las variables
+son más independientes entre sí) y la del real **más concentrada** (hay más redundancia). Las direcciones también
+difieren: la C1 sintética
+es `r paste(v_com4[order(-abs(ca[, 1]))[1:2]], collapse = " y ")` (volumen de compra, pesos
+`r coma(ca[order(-abs(ca[, 1]))[1], 1], 2)` y `r coma(ca[order(-abs(ca[, 1]))[2], 1], 2)`), mientras que la C2 sintética es casi solo `pct_online` (peso `r coma(max(abs(ca[, 3])), 2)`), es decir, el
+canal online es un eje **propio, desconectado** del resto; en el real, la C1 enfrenta el
+avance en efectivo (`r coma(ca["avnc_pr_tr", 2], 2)`) con lo online (`r coma(ca["pct_online", 2], 2)`) y las transacciones (`r coma(ca["tx_pr_trjt", 2], 2)`). El ángulo entre las dos C1 es de `r round(ang(pca_s$rotation[, 1], pca_r$rotation[, 1]), 0)` grados (0 = misma dirección) y entre las dos C2 de
+`r round(ang(pca_s$rotation[, 2], pca_r$rotation[, 2]), 0)`.
+
+### Y los distritos frente a los clientes sintéticos agrupados
+
+```{r, distritos_vs_sintetico}
+Sg <- data.frame(utilizacion = sgc$utilizacion, cupo = sgc$Credit_Limit / 250, saldo = sgc$Outstanding_Balance / 250)
+c(sd_utilizacion_distritos = sd(bsr$utilizacion), sd_utilizacion_sintetico_agrupado = sd(Sg$utilizacion))
+```
+
+Agrupados de a 250 como distritos, los clientes sintéticos tienen utilización
+alrededor de `r coma(mean(sgc$utilizacion), 2)` y los distritos reales de `r coma(mean(bsr$utilizacion), 2)`: el sintético usa
+**casi el doble de la proporción de su cupo**. Además, la utilización de los distritos reales varía
+más de un distrito a otro (desviación `r coma(sd(bsr$utilizacion), 3)`) que la de los grupos sintéticos (`r coma(sd(Sg$utilizacion), 3)`), lo que
+sugiere que el sintético no tiene la heterogeneidad geográfica que sí tiene el mercado (con la salvedad de que los grupos
+sintéticos se formaron por cupo, no por zona, así que la comparación es solo orientativa).
+
+## Demografía: ¿quién tiene la tarjeta?
+
+```{r, demografia}
+s_sexo  <- c(Hombre = mean(sint$Gender == "M"), Mujer = mean(sint$Gender == "F"))
+s_edad  <- c(`<=30` = mean(sint$Age <= 30), `31-45` = mean(sint$Age > 30 & sint$Age <= 45), `>45` = mean(sint$Age > 45))
+sb_edad <- setNames(bench$valor[bench$indicador == "edad_tarjetas_vigentes"], bench$categoria[bench$indicador == "edad_tarjetas_vigentes"]) / 100
+dem <- rbind(
+  data.frame(variable = "Hombre", sintetico = s_sexo["Hombre"], findex = m_sexo["Hombre"], SBI = NA),
+  data.frame(variable = "Mujer",  sintetico = s_sexo["Mujer"],  findex = m_sexo["Mujer"],  SBI = NA),
+  data.frame(variable = "Edad <=30", sintetico = s_edad["<=30"], findex = m_edad["<=30"], SBI = sb_edad["<=30"]),
+  data.frame(variable = "Edad 31-45", sintetico = s_edad["31-45"], findex = m_edad["31-45"], SBI = sb_edad["31-45"]),
+  data.frame(variable = "Edad >45", sintetico = s_edad[">45"], findex = m_edad[">45"], SBI = sb_edad[">45"]))
+dem[-1] <- lapply(dem[-1], function(x) round(100 * x, 1)); rownames(dem) <- NULL; dem
+```
+
+```{r, demografia_plot, fig.width = 10, fig.height = 4}
+par(mfrow = c(1, 2), mar = c(4, 4, 3, 1))
+barplot(rbind(sintetico = 100 * s_edad, Findex = 100 * m_edad, `SBI Card` = 100 * sb_edad[names(s_edad)]), beside = TRUE, col = c("steelblue", "firebrick", "goldenrod"), main = "Edad de los tarjetahabientes (%)", ylab = "%", legend.text = TRUE, args.legend = list(x = "topright", bty = "n", cex = 0.8))
+barplot(rbind(sintetico = 100 * s_sexo, Findex = 100 * m_sexo[names(s_sexo)]), beside = TRUE, col = c("steelblue", "firebrick"), main = "Sexo de los tarjetahabientes (%)", ylab = "%", legend.text = TRUE, args.legend = list(x = "topright", bty = "n", cex = 0.8))
+```
+
+```{r, demografia_prueba}
+ne <- n_eff(tc$peso)
+chi_edad <- suppressWarnings(chisq.test(x = round(ne * m_edad), p = s_edad))
+chi_sexo <- suppressWarnings(chisq.test(x = round(ne * m_sexo[names(s_sexo)]), p = s_sexo))
+c(n_efectivo = round(ne), p_valor_edad = signif(chi_edad$p.value, 3), p_valor_sexo = signif(chi_sexo$p.value, 3))
+```
+
+El **sesgo masculino es real** y el sintético lo reproduce (55 % de hombres frente
+a `r pct(m_sexo["Hombre"], 0)` en la realidad), pero la realidad es más marcada. Con `r round(ne)` tarjetahabientes efectivos,
+la prueba ji-cuadrado **no rechaza** que la edad del sintético sea compatible con la del Findex (p = `r coma(chi_edad$p.value, 2)`) y el sexo tampoco (p = `r coma(chi_sexo$p.value, 2)`): con un n tan chico **no se
+puede distinguir**, aunque las cifras difieran. En los menores de 30 y los mayores de 45 la edad del
+sintético queda **entre** la del Findex y la de SBI Card; en el grupo de 31 a 45 queda **por debajo de las dos** fuentes.
+
+## Puntaje de crédito: tramos CIBIL frente a tramos del sintético
+
+```{r, score}
+cortes <- c(-Inf, 680, 730, 770, 790, Inf)
+nom <- c("Subprime (300-680)", "Near prime (681-730)", "Prime (731-770)", "Prime plus (771-790)", "Super prime (791-900)")
+s_score <- as.numeric(table(cut(sint$Credit_Score, cortes, labels = nom))) / nrow(sint)
+cmi <- bench[bench$indicador == "consumidores_por_tramo_score" & bench$periodo == "mar-2025", ]
+real_score <- setNames(cmi$valor, cmi$categoria)[nom] / 100
+sc_tab <- data.frame(tramo = nom, sintetico_pct = round(100 * s_score, 1), CIBIL_mar2025_pct = round(100 * real_score, 1), row.names = NULL); sc_tab
+```
+
+```{r, score_plot, fig.width = 9, fig.height = 4}
+par(mar = c(4, 4, 3, 1))
+barplot(rbind(sintetico = 100 * s_score, CIBIL = 100 * real_score), beside = TRUE, names.arg = sub(" \\(.*", "", nom), col = c("steelblue", "firebrick"), main = "Consumidores por tramo de puntaje (%)", ylab = "%", legend.text = TRUE, args.legend = list(x = "topright", bty = "n"))
+```
+
+El sintético concentra el **`r coma(100 * (s_score[1] + s_score[2]), 0)` %** de los clientes en *subprime* o *near prime*; en India lo hace el
+`r coma(100 * (real_score[1] + real_score[2]), 0)` %. Solo `r sum(sint$Credit_Score >= 771)` de los `r nrow(sint)` clientes sintéticos llegan a *prime plus* o *super prime*, frente al
+`r coma(100 * (real_score[4] + real_score[5]), 0)` % en India (el máximo del sintético es `r max(sint$Credit_Score)`). **Precaución:** son poblaciones distintas
+(CIBIL cuenta a todos los consumidores con crédito activo, no solo a los de tarjeta) y la escala
+CreditVision no es la del sintético. La comparación sirve para decir que
+el sintético es una cartera **de puntaje más bajo**, no para afirmar una cifra exacta.
+
+## Pago y riesgo
+
+```{r, pago}
+pago_real <- bench$valor[bench$indicador == "usuarios_que_pagan_saldo_completo"] / 100
+transactor <- bench$valor[bench$indicador == "mezcla_saldo" & bench$categoria == "transactor"] / 100
+data.frame(indicador = c("Paga todo el saldo (sintético: Payment_Ratio ≥ 0,95)", "Findex 2024: usuarios que pagan todo", "SBI Card: saldo de 'transactores'", "Utilización de cupo"),
+           valor = c(pct(mean(sint$Payment_Ratio >= 0.95)), pct(pago_real), pct(transactor), paste0("sintético ", coma(mean(sint$Credit_Utilization), 2), " / real distritos ", coma(median(bsr$utilizacion), 2))))
+```
+
+Con `Payment_Ratio` ≥ 0,95 como aproximación de «pagar todo», el sintético tiene **menos clientes que pagan
+todo** (`r pct(mean(sint$Payment_Ratio >= 0.95), 0)`) que el mercado real (`r pct(pago_real, 0)` de los usuarios en el Findex; `r pct(transactor, 0)` del
+saldo de SBI Card, que es una proporción del **saldo**, no de clientes). Las definiciones no coinciden del todo, pero
+la dirección es clara: la cartera sintética parece más **revolvente** que la real.
+
+## ¿Qué se lleva a un banco real y qué no?
+
+| Conclusión del informe sintético | ¿Sobrevive con datos reales? | Evidencia |
+|----|----|----|
+| El gasto se explica más por el ticket que por el número de transacciones | **Sí** | Módulo 19.3: mismo orden y signo (`r coma(cor(s$gasto_por_tarjeta, s$ticket), 2)` y `r coma(cor(rbi$gasto_por_tarjeta, rbi$ticket), 2)`) |
+| El dinero (ingreso, cupo, gasto) se mueve junto: «un número resume el tamaño» | **Parcialmente**: en distritos sí (C1 = tamaño y urbanización del mercado); en bancos la dimensión principal es el tipo de uso (efectivo frente a digital) | Módulos 16, 17 y 19.4 |
+| El avance en efectivo va con el cliente de más gasto | **No** | 19.3: signo contrario |
+| El puntaje no se explica por el tamaño | **No se puede comprobar**: no hay puntaje individual real | 19.6 |
+| El canal online es independiente del resto | **No**: en lo real se asocia con el gasto, el ticket y en contra del efectivo | 19.3 |
+| La cartera no tiene grupos: es un continuo | **No en lo real**: el tipo de banco explica `r coma(100 * min(eta2), 0)` % a `r coma(100 * max(eta2), 0)` % de cada variable y `r coma(100 * eta_c[1], 0)` % del eje de efectivo (hay estructura, aunque con mucha dispersión dentro de cada tipo) | Módulos 4, 8 y 17 |
+| Las cifras absolutas (cupo, saldo, gasto, transacciones) | **No**: el sintético es varias veces más intenso | 19.1 y 19.7 |
+| El sesgo masculino de los tarjetahabientes | **Sí**, aunque más marcado en la realidad | 19.5 |
+| (Contexto) Puntaje de la cartera | **Más bajo que el de India**: `r coma(100 * (s_score[1] + s_score[2]), 0)` % en *subprime* o *near prime* frente a `r coma(100 * (real_score[1] + real_score[2]), 0)` % (poblaciones y escalas no idénticas) | 19.6 |
+
+------------------------------------------------------------------------
+
+# Conclusiones Generales
+
+1. **Sin datos por cliente, se puede comparar la estructura pero no el nivel.**
+   Los datos públicos reales de India son agregados (bancos, distritos) o
+   encuestas pequeñas. Esto limita cualquier conclusión y obligó a decir, en
+   cada módulo, qué unidad se está mirando.
+2. **El pipeline importa.** Los datos reales traen duplicados, fechas mal
+   puestas, columnas con el nombre cambiado y montos en miles. La estructura
+   bronze → silver → gold, con scripts de Python versionados, deja cada
+   corrección documentada y reproducible.
+3. **Algunas cosas sí se parecen.** El gasto por tarjeta depende sobre todo del
+   ticket; el sesgo hacia hombres existe; en los distritos el tamaño y la
+   exposición van en ejes separados.
+4. **La estructura de fondo se parece poco.** En la realidad la dimensión
+   principal es **efectivo frente a digital** y el tipo de banco ordena parte de
+   la variación; en el sintético es **tamaño del cliente** y el canal online
+   está desconectado del resto. El avance en efectivo, en la realidad, baja con
+   el gasto; en el sintético sube. Solo `r sum(comp & corr_tab$mismo_signo)` de `r sum(comp)` correlaciones comparables tienen el mismo signo.
+5. **Los niveles no se parecen.** Con medianas, el cliente sintético gasta unas `r coma(nivel$veces[1], 0)` veces,
+   compra unas `r coma(nivel$veces[2], 0)` veces más seguido y su saldo es unas `r coma(nivel_b$veces[2], 0)` veces el de una cuenta real,
+   y paga todo el saldo menos seguido. Las cifras absolutas del informe
+   sintético **no se pueden llevar a un banco real**.
+6. **Los p-valores del real hay que leerlos con cuidado**: con datos repetidos
+   (banco-mes) son optimistas; con solo 177 tarjetahabientes (Findex) los
+   intervalos son anchos.
+
+**Lo que no pudimos hacer:** replicar el análisis por cliente (no hay datos
+públicos), comprobar si el puntaje de crédito se explica por el tamaño (no hay
+puntaje individual) ni estimar la mora real por tipo de cliente.
+
+------------------------------------------------------------------------
+
+# Anexo: reproducibilidad {-}
+
+Pipeline de datos (Python, desde la raíz del repositorio):
+
+```bash
+.venv/bin/python -I dataReal/scripts/ejecutar_pipeline.py
+```
+
+| Script | Capa | Hace |
+|----|----|----|
+| `pipeline_00_bronze_manifiesto.py` | bronze | Inventario y huella de cada archivo crudo |
+| `pipeline_01_silver_rbi_tarjetas.py` | silver | Limpia el RBI de tarjetas (duplicados, fechas, columnas invertidas, miles → rupias) |
+| `pipeline_02_silver_rbi_bsr.py` | silver | Agrega el BSR por distrito y año, en rupias |
+| `pipeline_03_silver_findex.py` | silver | Decodifica los microdatos del Findex |
+| `pipeline_04_silver_benchmarks.py` | silver | Cifras de PDF (SBI, CIBIL, CRIF, Worldline) con su página |
+| `pipeline_05_gold.py` | gold | Matrices de análisis y reglas de inclusión |
+| `pipeline_06_perfil.py` | gold | Perfil de variables para comprobación cruzada |
+
+```{r, sesion}
+sessionInfo()$R.version$version.string
+Sys.Date()
+```

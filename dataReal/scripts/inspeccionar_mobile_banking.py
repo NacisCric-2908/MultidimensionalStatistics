@@ -1,6 +1,6 @@
 """Inspección: RBI Mobile Banking Statistics (mensual, por banco, 2011-2025).
 
-Archivo: rbi_mobile_banking/mobile-banking-statistics.csv
+Archivo: bronze/rbi_mobile_banking/mobile-banking-statistics.csv
 Espejo de India Data Portal (fuente: RBI, estadísticas de sistemas de pago):
 https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/7db4c888-ac0c-4820-9982-c4ea04307f4b/download/mobile-banking-statistics.csv
 
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pandas as pd
 
-F = Path(__file__).resolve().parent.parent / "rbi_mobile_banking" / "mobile-banking-statistics.csv"
+F = Path(__file__).resolve().parent.parent / "bronze" / "rbi_mobile_banking" / "mobile-banking-statistics.csv"
 pd.set_option("display.width", 160, "display.float_format", "{:,.1f}".format)
 
 df = pd.read_csv(F, parse_dates=["month"])

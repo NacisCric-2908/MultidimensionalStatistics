@@ -1,8 +1,8 @@
 """Inspección: RBI Bank-wise ATM/POS/Card Statistics (mensual, por banco).
 
 Archivos (espejo de India Data Portal de https://rbi.org.in/Scripts/ATMView.aspx):
-  rbi_card_stats/bankwise_atm_pos_card_statistics_2022_onwards.csv  (2022-03 en adelante, valores en ₹ miles)
-  rbi_card_stats/bankwise-atm-pos-card-statistics-20112022.csv      (2011-04 a 2022-02, valores en ₹ millones)
+  bronze/rbi_card_stats/bankwise_atm_pos_card_statistics_2022_onwards.csv  (2022-03 en adelante, valores en ₹ miles)
+  bronze/rbi_card_stats/bankwise-atm-pos-card-statistics-20112022.csv      (2011-04 a 2022-02, valores en ₹ millones)
 
 Variables del sintético que permite contrastar (a nivel PROMEDIO NACIONAL, no por cliente):
   Monthly_Spending        -> gasto mensual por tarjeta
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-D = Path(__file__).resolve().parent.parent / "rbi_card_stats"
+D = Path(__file__).resolve().parent.parent / "bronze" / "rbi_card_stats"
 pd.set_option("display.width", 160, "display.float_format", "{:,.2f}".format)
 
 # ---------- 2022 en adelante ----------

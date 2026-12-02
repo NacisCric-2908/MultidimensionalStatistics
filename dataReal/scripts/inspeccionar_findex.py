@@ -1,7 +1,7 @@
 """Inspección: Global Findex 2025 (Banco Mundial), India, rondas 2011-2024.
 
-Archivo: worldbank_findex_india/findex_india.csv (generado por descargar_worldbank.py)
-Diccionario: worldbank_findex_india/GlobalFindex2025-glossary.xlsx
+Archivo: bronze/worldbank_findex_india/findex_india.csv (generado por descargar_worldbank.py)
+Diccionario: bronze/worldbank_findex_india/GlobalFindex2025-glossary.xlsx
 Los valores son proporciones (0-1) de la población adulta (15+) de India, salvo las columnas *_s
 (que son proporción dentro de un subgrupo).
 
@@ -9,9 +9,8 @@ Variables del sintético que permite contrastar:
   Payment_Ratio  -> fin22h / fin22g = de quienes usaron tarjeta de crédito, cuántos pagaron TODO el saldo
   Mobile_App_Login (contexto) -> fin9b (revisó su saldo por celular/internet), con smartphone, uso de internet
   Contexto de penetración: fin10 (tiene tarjeta de crédito), fin22g (la usó)
-OJO: en esta base agregada India solo trae las cifras de tarjeta de crédito para el total país, no por
-sexo, edad o ingreso (la muestra es muy pequeña). Para eso hacen falta los microdatos (registro gratuito en
-https://microdata.worldbank.org, catálogo 'Global Financial Inclusion (Global Findex) Database 2025 - India').
+OJO: en esta base agregada India solo trae las cifras de tarjeta de crédito para el total país. Por sexo, edad e ingreso
+ver analizar_findex_microdatos.py (microdatos, n=3000).
 
 Uso (desde la raíz del repo): .venv/bin/python -I dataReal/scripts/inspeccionar_findex.py
 """
@@ -19,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-D = Path(__file__).resolve().parent.parent / "worldbank_findex_india"
+D = Path(__file__).resolve().parent.parent / "bronze" / "worldbank_findex_india"
 pd.set_option("display.width", 160, "display.float_format", "{:.3f}".format)
 
 df = pd.read_csv(D / "findex_india.csv")

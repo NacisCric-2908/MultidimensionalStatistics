@@ -1,6 +1,6 @@
 """Inspección: RBI Basic Statistical Returns (BSR-1), rubro 'Personal Credit Cards'.
 
-Archivo: rbi_credit_scb/rbi_bsr_tarjetas_credito_personales.csv (generado por filtrar_rbi_credito_tarjetas.py)
+Archivo: bronze/rbi_credit_scb/rbi_bsr_tarjetas_credito_personales.csv (generado por filtrar_rbi_credito_tarjetas.py)
 Nivel: distrito x grupo poblacional (rural/semiurbano/urbano/metro) x grupo de banco x año (2010-2023).
 Unidades: no_of_accounts = número de cuentas de tarjeta; credit_limit y amount_outstanding en ₹ crore
 (1 crore = 10 000 000). La unidad se comprueba abajo: con ₹ crore el cupo promedio da decenas de miles
@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-F = Path(__file__).resolve().parent.parent / "rbi_credit_scb" / "rbi_bsr_tarjetas_credito_personales.csv"
+F = Path(__file__).resolve().parent.parent / "bronze" / "rbi_credit_scb" / "rbi_bsr_tarjetas_credito_personales.csv"
 pd.set_option("display.width", 160, "display.float_format", "{:,.2f}".format)
 CRORE = 1e7
 

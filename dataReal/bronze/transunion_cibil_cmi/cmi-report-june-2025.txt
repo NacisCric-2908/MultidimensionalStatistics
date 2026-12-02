@@ -1,0 +1,866 @@
+Credit Market
+Indicator
+A comprehensive measure of
+retail lending health trends
+
+
+
+
+JUNE 2025
+CONTENTS
+  Overall Credit Market
+  Conditions
+
+  Demand and Supply
+  Trends
+
+  Changes in Consumer Behavior
+  and Credit Performance
+Overall Credit
+Market Conditions
+
+
+
+
+                    CMI June 2025 | 01
+Consumption-Led Credit Product Delinquencies Continued to
+Steady During January to March Quarter
+                                                                                                                                                   Executive
+                                                                                                                                                   Summary
+
+
+Key Highlights
+• Credit demand has witnessed moderation, more pronounced for young consumers of age 35 or less
+  for consumption-led credit
+• Loan originations shifted towards high-ticket segments of home and two-wheeler loan categories
+• Credit performance for consumption-led credit products such as personal loans, consumer durable
+  loans and credit cards showed signs of stabilization quarter-on-quarter from Sept 2024 onwards
+
+
+
+
+                                                               Credit Market Indicator (CMI)
+
+
+            110
+
+                                                                                                              103
+                                                                   102
+CMI Value
+
+
+
+
+                                                                                                                                     97
+            100     94
+
+
+
+            90
+
+
+
+
+            80
+                     Mar-22                                     Mar-23                                     Mar-24                  Mar-25
+
+Mar 2025 CMI value is provisional and subject to revision as additional data get reported to the TransUnion CIBIL credit bureau.
+
+
+
+
+Source: TransUnion CIBIL India                                                                                                              CMI June 2025 | 02
+CMI for NBFC has declined 4 points in Mar 2025 owing to slower
+growth in originations compared to previous years
+                                                                                                                                                             Lender
+                                                                                                                                                            Category
+                                                                                                                                                            Wise CMI
+
+
+
+
+                                                             CMI by Lender Category
+                                                          PSU                    PVT                   NBFC
+
+            120
+
+
+
+            110
+                                                                                                    104                              103
+                                                           103
+CMI Value
+
+
+
+
+                                                           103                                      103
+            100                                                                                                                      99
+                   98
+                   96                                       97                                       98
+                                                                                                                                     95
+                   95
+            90
+
+
+
+            80
+                  Mar-22                                 Mar-23                                   Mar-24                            Mar-25
+
+ Mar 2025 CMI value is provisional and subject to revision as additional data get reported to the TransUnion CIBIL credit bureau.
+
+
+
+
+                                                              Key Metric for 3M Ended Mar-25
+
+                       Metric                                      PSU Banks                              PVT Banks                        NBFC
+
+             Accounts Disbursed (YoY)                                     3%                                 -12%                            13%
+
+              Amount Disbursed (YoY)                                     18%                                   2%                            26%
+
+            Outstanding Balances (YoY)                                   18%                                  18%                            25%
+
+            Balance Level 90+ DPD (YoY)                               -27 bps                               -14 bps                        -32 bps
+
+NBFC includes NBFC, HFC & Fintech. Sanction amount for credit card and Kisan Credit card excluded from Amount disbursed.
+
+
+ Source: TransUnion CIBIL India                                                                                                                      CMI June 2025 | 03
+Demand and
+Supply Trends
+
+
+
+
+                CMI June 2025 | 04
+ Retail credit demand moderated, with a more pronounced impact
+ on consumers aged 35 years or below
+                                                                                                                                  Demand
+
+
+
+
+                                                                      CMI Demand
+            140
+CMI Value
+
+
+
+
+            100    99                                    100
+                                                                                                    95
+                                                                                                                     92
+
+
+
+            60
+
+                  Mar-22                              Mar-23                                    Mar-24           Mar-25
+
+
+
+
+                                                              3M Ended Mar-25
+                                                                                         % Share         YOY Shift
+
+                  Semi-urban & Rural Consumers                                             52%             +4%
+
+                        Younger Consumers                                                  56%             -2%
+
+
+                        New-to-Credit Consumers                                            14%             -1%
+
+                           Prime Consumers                                                 37%             0%
+
+  CreditVision (CV) score ranges are: Prime = 731-770; Younger Consumers – Age less than 35 years
+
+
+
+
+  Source: TransUnion CIBIL India                                                                                          CMI June 2025 | 05
+   Credit demand in rural and semi-urban areas seemed to have
+   weathered the demand moderation better
+                                                                                                                                Demand
+
+
+
+
+                                           Enquiry Volumes by Consumer Age (3M Ended Period)
+
+                 100%             6%                               5%                     6%
+                                  12%                             12%                     13%
+                                                                                                                55+
+                 80%
+% of Enquiries
+
+
+
+
+                                  24%                             25%                     25%                   45-55
+                 60%                                                                                            36-45
+
+                                                                                                                26-35
+                 40%              41%                             41%                     39%                   <25
+                 20%
+                                  18%                             17%                     17%
+                  0%
+                              Mar-23                             Mar-24                   Mar-25
+
+
+
+
+                                                               Enquiry Volumes by City Tier (3M Ended Period)
+
+                                                100%
+
+                                                           32%                      31%                     29%
+                                                80%
+                               % of Enquiries
+
+
+
+
+                                                                                                                           Metro
+                                                60%         20%                     20%                     19%            Urban
+
+                                                                                                                           Semi-urban
+                                                40%                                                         30%
+                                                           28%                      29%
+                                                                                                                           Rural
+                                                20%
+                                                            20%                     20%                     22%
+                                                 0%
+                                                           Mar-23                  Mar-24                   Mar-25
+
+
+
+    Source: TransUnion CIBIL India                                                                                      CMI June 2025 | 06
+ CMI for supply witnessed a marginal increase during the
+ Jan-March 2025 quarter
+                                                                                                                       Supply
+
+
+
+
+                                                                       CMI Supply
+            160
+
+
+
+            120
+CMI Value
+
+
+
+
+                                                               95
+                                                                                       92              93
+                   100
+            80
+
+
+
+            40
+
+                  Mar-22                               Mar-23                       Mar-24           Mar-25
+
+
+
+
+                                          YoY Growth in Originations (3M Ended Mar-25)
+
+                      Product                                          Volume                Value
+
+                     Home Loan                                              -7%               -1%
+
+                   Property Loan                                            -1%              15%
+
+                     Auto Loan                                              1%                6%
+
+                  Two-Wheeler Loan                                          -1%               2%
+
+                   Personal Loan                                            6%                0%
+
+                     Credit Card                                            -32%               -
+
+             Consumer Durable Loan                                          6%                7%
+
+ Sanction amount for credit cards excluded from amount disbursed analysis
+
+
+ Source: TransUnion CIBIL India                                                                               CMI June 2025 | 07
+  Continued moderation in consumption-led credit supply has had a more
+  pronounced impact on New-to-Credit (NTC) consumer originations
+                                                                                                                                        Supply
+
+
+
+
+                                                                  Origination Volumes
+                 240
+
+                                                                                                                        214
+Indexed Values
+
+
+
+
+                 200                                                         187                     196
+
+                 160                           158
+
+                 120 100
+
+
+                 80
+
+
+                 40
+                       Mar-21                  Mar-22                      Mar-23                    Mar-24           Mar-25
+
+ Index: Mar-21 = 100
+
+
+
+
+                                                                  3M Ended Mar-25
+                                                                                          % Share             YOY Shift
+
+                  Semi-urban & Rural Consumers                                               60%                +1%
+
+                         Younger Consumers                                                   48%                 -1%
+
+
+                         New-to-Credit Consumers                                             16%                -3%
+
+                            Prime Consumers                                                  41%                +2%
+
+
+   CreditVision (CV) score ranges are: Prime = 731-770; Younger Consumers – Age less than 35 years
+
+
+
+
+  Source: TransUnion CIBIL India                                                                                               CMI June 2025 | 08
+   Credit card and home loan originations continued to witness
+   YoY decline for quarter ending Mar 2025
+                                                                                                                              Supply
+
+
+
+
+                                                 Origination Volumes by Product Type
+
+                                                3M Ended Mar 2024         3M Ended Mar 2025
+
+                  50%
+YoY Growth Rate
+
+
+
+
+                                    17%                      13%             13%                        19%
+                         5%                      8%                                6%                         6%
+                                                      1%                                  0%
+                   0%
+                                          -1%                       -1%
+                              -7%
+
+                                                                                               -32%
+
+
+                  -50%
+
+                         Home       Property      Auto     Two Wheeler      Personal      Credit       Consumer
+                         Loan         Loan        Loan        Loan            Loan        Card        Durable Loan
+
+
+
+
+   Source: TransUnion CIBIL India                                                                                    CMI June 2025 | 09
+Loan originations shifted towards high-ticket segments of home
+and two-wheeler loan categories
+                                                                                  Supply
+
+
+
+
+                                    Home Loan > INR 1 Cr
+                                    Constitutes 4% of HL origination,
+                                    witnessed 9% YoY growth
+
+
+
+                                    Two-Wheeler Loan > INR 1.5L
+                                    Constitutes 7% of TWL origination
+                                    witnessed 7% YoY growth
+           YOY GROWTH
+            3M ENDED
+             MAR’25                 Consumer Durable Loan > INR 1L
+                                    Constitutes 1% of CDL origination,
+                                    witnessed 17% YoY growth
+
+
+
+                                    Auto Loan > INR 10L-25L
+                                    Constitutes 22% of AL origination,
+                                    witnessed 8% YoY growth
+
+
+
+
+Source: TransUnion CIBIL India                                           CMI June 2025 | 10
+   Share of New-to-Credit (NTC) in originations continued to
+   decrease with lenders becoming cautious
+                                                                                                                                                              Supply
+
+
+
+
+                                                  Origination by Risk Tier (3M Ended Period)
+
+                 100%
+                                     21%                             19%                                  16%
+% of Consumers
+
+
+
+
+                 80%
+                                                                                                                                       NTC
+                                     17%                             19%                                  21%
+                 60%                                                                                                                   Above Prime
+
+                                     34%                             35%                                 35%                           Prime
+                 40%
+                                                                                                                                       Below Prime
+
+                 20%
+                                     28%                             27%                                  28%
+
+                  0%
+                                Mar-23                             Mar-24                              Mar-25
+ CreditVision (CV) score ranges are: Subprime = 300–680; Near prime = 681–730; Prime = 731–770; Prime plus = 771–790; Super prime = 791-900
+
+
+
+
+                                                                     Origination by City Tier (3M Ended Period)
+
+                                                  100%
+                                                             23%                                 22%                                     22%
+                                                  80%
+                                 % of Consumers
+
+
+
+
+                                                                                                19%                                      18%            Metro
+                                                             19%
+                                                  60%                                                                                                   Urban
+
+                                                                                                                                                        Semi-urban
+                                                  40%        34%                                35%                                      35%
+                                                                                                                                                        Rural
+                                                  20%
+                                                             24%                                25%                                      25%
+                                                   0%
+                                                            Mar-23                             Mar-24                                  Mar-25
+
+
+    Source: TransUnion CIBIL India                                                                                                                   CMI June 2025 | 11
+Credit Performance
+and Changes in
+Consumer Behavior
+
+
+
+
+                     CMI June 2025 | 12
+ CMI for consumer behavior has declined, resultant of the slower
+ growth rate in balances and credit active consumers
+                                                                                                     Performance
+
+
+
+
+                                                CMI Consumer Behavior
+            160
+
+
+            140
+CMI Value
+
+
+
+
+            120
+                                                                        113
+                                        108
+            100
+                  96                                                                    94
+            80
+
+
+            60
+
+
+            40
+                   Mar-22              Mar-23                       Mar-24             Mar-25
+
+
+
+                                     Outstanding Balances YoY Growth
+
+                        Product                      Mar-25                   Mar-24
+
+                     Home Loan                         13%                     15%
+
+                    Property Loan                      23%                     25%
+
+                       Auto Loan                       17%                     24%
+
+                  Two-Wheeler Loan                     15%                     37%
+
+                   Personal Loan                       9%                      23%
+
+                       Credit Card                     27%                     31%
+
+             Consumer Durable Loan                     10%                     41%
+
+ Source: TransUnion CIBIL India                                                                 CMI June 2025 | 13
+  YoY growth in credit-active consumers slowed down to 8% in
+  March 2025, lowest in the last three years
+                                                                                                                                                          Consumer
+                                                                                                                                                           Behavior
+
+
+
+
+                                                                        Growth in Credit Active Consumers
+                  18%
+                  16%
+                                                                                                          15%
+                  14%
+YoY Growth Rate
+
+
+
+
+                  12%
+                                                                       13%
+                  10%
+                        8%                                                                                                           8%
+                  8%
+                  6%
+                  4%
+                  2%
+                  0%
+                        Mar-22                                      Mar-23                              Mar-24                      Mar-25
+
+
+
+
+                                                                               Credit Penetration by Consumer Age
+                                                         40%
+                                                                                                                                          36%
+                                                                                                                          33%
+                                                                                         29%                                                  31%
+                                 % of Adult Population
+
+
+
+
+                                                         30%                                                                                                  18-25
+                                                                  26%
+                                                                                                                                          27%
+                                                               22%                                                        25%                                 25-35
+                                                         20%
+                                                                  21%                    23%
+                                                                                                                                                              35-45
+                                                         10%
+                                                                                         9%                               10%             11%
+                                                                  7%                                                                                          45+
+                                                         0%
+                                                                Mar-22                  Mar-23                          Mar-24            Mar-25
+
+                                   Credit penetration is the percentage of credit active population to the total adult population
+                                   Source for population estimate: World Bank Database
+
+
+
+   Source: TransUnion CIBIL India                                                                                                                   CMI June 2025 | 14
+   Higher upgrades in the prime segment combined with higher share
+   of above prime in supply is indicative of improved consumer behavior
+                                                                                                                                                      Consumer
+                                                                                                                                                       Behavior
+
+
+
+
+                                                 Consumer Distribution by Risk Tier
+                 100%             6%                              6%                             7%
+                                  15%                             17%                                                           Super prime
+                                                                                                 18%
+                 80%
+% of Consumers
+
+
+
+
+                                                                                                                                Prime plus
+                                 32%                              32%                            31%
+                 60%                                                                                                            Prime
+
+                                                                                                                                Near prime
+                 40%             23%                              21%                            22%
+                                                                                                                                Subprime
+                 20%
+                                 24%                              24%                            23%
+                  0%
+                             Mar-23                            Mar-24                          Mar-25
+
+
+
+
+                                                                  Prime Segment 12 Month Score Migration
+
+                                               100%
+                                                            28%                           31%                               30%
+                                               80%
+                              % of Consumers
+
+
+
+
+                                                                                                                                                   Upgrade
+                                               60%
+                                                                                                                                                   Same
+                                                            48%                           44%                               44%
+                                               40%                                                                                                 Downgrade
+
+                                               20%
+                                                            24%                           25%                               26%
+
+                                                0%
+                                                           Mar-23                        Mar-24                           Mar-25
+
+
+   CreditVision (CV) score ranges are: Subprime = 300–680; Near prime = 681–730; Prime = 731–770; Prime plus = 771–790; Super prime = 791-900
+
+    Source: TransUnion CIBIL India                                                                                                              CMI June 2025 | 15
+ Balance level delinquencies have remained stable for most key product
+ segments, personal loans continuing to show signs of improvement
+                                                                                                                                                       Performance
+
+
+
+
+                                                                     CMI Performance
+
+            120
+                                                                                                     103                                 102
+CMI Value
+
+
+
+
+            100                                         100
+
+            80        86
+
+
+            60
+
+
+            40
+                   Mar-22                              Mar-23                                      Mar-24                                Mar-25
+
+ Higher value of performance CMI reflects better performance
+
+
+
+
+                                          Balance-level 90+ DPD by Product (Mar-25)
+
+                      Product                                            90+ Rate                                     YOY Change (Bps)
+
+                     Home Loan                                              0.7%                                                   -11
+
+                   Property Loan                                            1.2%                                                   -27
+
+                     Auto Loan                                              0.5%                                                   -3
+
+                  Two-Wheeler Loan                                          1.5%                                                   -16
+
+                   Personal Loan                                            1.1%                                                   -8
+
+                     Credit Card                                            2.0%                                                   28
+
+             Consumer Durable Loan                                          1.1%                                                   -16
+
+  Delinquency rates are measured as percentage of balances in 90 to 719 days past due respectively for home loan, property loan;
+  and 90 to 179 days past due respectively for other products. Excludes ARCs
+
+ Source: TransUnion CIBIL India                                                                                                                   CMI June 2025 | 16
+  Credit performance for consumption-led credit products showed
+  signs of stabilization quarter-on-quarter from Sept 2024 onwards
+                                                                                                                              Performance
+
+
+
+
+                                                            Balance-level 90+ DPD
+                                                                 PL          CC          CDL
+
+               3%
+% of Balance
+
+
+
+
+                                                                      2.02%                            2.04%    2.00%
+               2%                         1.91%
+                    1.73%
+
+                    1.22%                                                                                       1.14%
+               1%   1.22%
+                                                                                                                1.06%
+
+
+
+               0%
+                    Mar-24                 Jun-24                       Sep-24                         Dec-24   Mar-25
+
+
+
+  Delinquency rates are measured as percentage of balances in 90 to 179 days past due. Excludes ARCs
+
+
+
+
+  Source: TransUnion CIBIL India                                                                                         CMI June 2025 | 17
+Early delinquency for consumer durable loans witnessed a slight
+increasing trend for recent originations
+                                                                                                                                                                             Performance
+
+
+
+
+                                                          Vintage Delinquency by Accounts (3M Ended Period Origination)
+
+                                              Mar 23          Mar 24                                                               Sep 23           Sep 24
+
+                                                                                                             12%
+                                        12%
+
+                                                                           % Accounts Ever 30+ in 6 Months
+     % Accounts Ever 90+ in 12 Months
+
+
+
+
+                                                                                                                                         10.8%
+                                        10%
+                                                                                                             10%                             9.4%
+
+                                                                                                             8%
+                                        8%
+
+                                                                                                             6%
+                                        6%                                                                                    5.1%                                              4.9%
+                                                                                                                                  4.9%
+                                                                                                                                                     3.6%                  3.6%
+                                                                                                             4%
+                                                                                                                                                         3.3%   3.3%
+                                        4%                                                                         3.0%                                             2.7%
+                                                                                                                       2.8%
+                                                            2.5%
+                                                                   2.0%                                      2%
+                                        2%
+                                              0.6% 0.6%
+                                                                                                             0%
+                                        0%
+                                                                                                                      AL        TWL       PL<=50K     PL>50K       CC          CDL
+                                              Home Loan        LAP
+
+
+
+
+Vintage delinquency is calculated as % of accounts ever 30+dpd and 90+dpd respectively in 6 and 12 months from origination.
+E.g. Origination of Jul-Sep 2024 period and performance measured in Jan-Mar 2025 period for Ever 30+ in 6 months.
+
+
+
+
+Source: TransUnion CIBIL India                                                                                                                                          CMI June 2025 | 18
+Definitions and Notes
+
+
+
+
+• All credit related data is sourced from TransUnion CIBIL consumer database.
+
+• Retail lending includes all consumer lending products.
+
+• The latest month values are subject to revision as additional data get reported to the TransUnion CIBIL credit bureau
+
+• Latest month Origination/disbursement values are provisional and subject to revision as additional data gets reported
+
+• QoQ refers to growth rate of a month in a quarter over a similar month in the previous quarter. As an example, June over March or
+  April over January.
+
+• NBFC+ includes Non-Banking Financial Companies (NBFCs), Housing Finance Companies (HFCs) and FinTechs.
+
+• CreditVision (CV) score ranges are: Subprime = 300–680; Near prime = 681–730; Prime = 731–770; Prime plus = 771–790; Super
+  prime = 791-900. Grouped together, below prime consumers constitute a CV score of ≤730 and prime or above a CV score of ≥731.
+
+• NTC (New to Credit) Consumers refers to those consumers who do not have a score as of beginning of the month of the loan
+  origination for a given calendar month. An increase in NTC% indicates higher financial inclusion.
+
+• Delinquency rates are measured as percentage of accounts, balances in 30, 90, 180, 360 to 719 days past due respectively for home
+  loan, property loan and agriculture loans; 30,90 to 359 days past due for commercial vehicle loan, construction equipment loan and
+  tractor loan; and 30, 90 to 179 days past due respectively for other products.
+
+• Roll Back + Cure Rate (30-59 DPD bucket) is the percentage of accounts in 30-59 DPD in the previous month, which rolled back to
+  1-29 DPD bucket or were normalized to 0 DPD in the current month.
+
+• Cure Rate (180-359 DPD bucket) is the percentage of accounts in 180-359 DPD in the previous month, which normalized to 0 DPD
+  in the current month.
+
+• Subprime to Above Subprime Consumers % is the percentage of consumers who were subprime (CV score 300-680) 12 months
+  prior and migrated to above subprime (CV score 681-900) for that particular month. Higher percentage reflects improvement.
+
+• Above Subprime to Subprime Consumers % is the percentage of consumers who were above subprime (CV score 681-900) 12
+  months prior and migrated to subprime (CV score 300-680) for that particular month. Higher percentage reflects deterioration.
+
+
+
+
+Source: TransUnion CIBIL India                                                                                        CMI June 2025 | 19
+Disclaimer
+
+
+
+
+This report is prepared by TransUnion CIBIL Limited (TU CIBIL). This report is based on collation of information, substantially, provided by credit
+institutions who are members with TU CIBIL. While TU CIBIL takes reasonable care in preparing the report, TU CIBIL shall not be responsible for errors
+and/or omissions caused by inaccurate or inadequate information submitted to it by credit institutions. Further, TU CIBIL does not guarantee the
+adequacy or completeness of the information in the report and/or its suitability for any specific purpose nor is TU CIBIL responsible for any access or
+reliance on the report and that TU CIBIL expressly disclaims all such liability. This report is not a recommendation for rejection / denial or acceptance of
+any application nor any recommendation by TU CIBIL to (i) lend or not to lend; (ii) enter into or not to enter into any financial transaction with the
+concerned individual/entity. The user should carry out all the necessary analysis that is prudent in its opinion before making any decisions based on the
+Information contained in this report. The use of the report is governed by the provisions of the Credit Information Companies (Regulation) Act, 2005, the
+Credit Information Companies Regulations, 2006, Credit Information Companies Rules, 2006. No part of this report should be copied, circulated,
+published without prior approvals.
+
+
+
+
+Source: TransUnion CIBIL India                                                                                                            CMI June 2025 | 20
+                                      TransUnion CIBIL Limited:
+19th Floor, Tower 2A-B, One World Center, Senapati Bapat Marg, Lower Parel, Mumbai, Maharashtra 400013.
+                                 © 2025 TransUnion CIBIL. All Rights Reserved.
+
