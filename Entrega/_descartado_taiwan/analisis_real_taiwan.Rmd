@@ -1,0 +1,1795 @@
+---
+title: "Estadística Multidimensional — Análisis con Datos Reales de Tarjetas de Crédito"
+subtitle: "Clientes reales (Taiwán, UCI; CC GENERAL) y agregados de India frente al dataset sintético: mismas técnicas (S01 a S10, Mahalanobis, Componentes Principales, Factorial PCFA y PF, MANOVA) y contraste"
+author:
+  - "Oscar Manuel Contreras Gacha (20221020052)"
+  - "Juan Pablo Sarmiento Ramírez (20221020138)"
+  - "Steven Navarro Parrales (20221020048)"
+  - "Juan Diego Grajales Castillo (20221020128)"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_depth: 3
+    number_sections: false
+    df_print: paged
+    theme: readable
+    highlight: tango
+---
+
+> **Ficha técnica**
+>
+> - **Qué es:** el informe hermano de `analisis_synthetic_credit_card.Rmd`.
+>   Repite el mismo análisis, módulo por módulo, con **datos reales de
+>   clientes de tarjeta de crédito**, y al final compara los dos mundos.
+> - **Base principal (una fila por cliente real):** *Default of Credit Card
+>   Clients*, UCI Machine Learning Repository. Son 30.000 tarjetahabientes
+>   de un banco de Taiwán (abril a septiembre de 2005) con cupo, demografía,
+>   estado de pago, saldo y pago de seis meses, y **si cayeron en mora el
+>   mes siguiente**. Licencia CC BY 4.0 (Yeh y Lien, 2009).
+> - **Base de contraste de comportamiento:** *CC GENERAL* (Kaggle, «Credit
+>   Card Dataset for Clustering»). Son 8.950 tarjetahabientes reales con
+>   compras, número de transacciones, avances, cupo y pagos, de un banco no
+>   identificado.
+> - **Contexto de India (agregado):** RBI, BSR, Findex, SBI Card y CRIF
+>   (Módulo 20). El análisis completo de esas fuentes está en
+>   `analisis_real_india_agregados.Rmd`.
+> - **Por qué no hay clientes reales de India:** no existe una base pública
+>   de India con un registro por cliente (se buscó: `../dataReal/README.md`).
+>   Por eso los clientes reales son de otros mercados, y la comparación con
+>   el sintético se hace en **razones sin moneda y en estructura** (qué va
+>   con qué), no en rupias.
+> - **Pipeline:** Python deja los datos en `../dataReal/bronze` (crudo, con su
+>   LEEME y su hash), `../dataReal/silver` (limpio, con la bitácora de
+>   calidad) y `../dataReal/gold` (una fila por cliente). Los scripts son
+>   `pipeline_03b_silver_clientes.py` y `pipeline_05b_gold_clientes.py`.
+>   Este informe solo lee `silver` y `gold`.
+
+```{r, setup}
+knitr::opts_chunk$set(
+  echo = TRUE, comment = "#>", fig.width = 9, fig.height = 6, fig.align = "center",
+  fig.retina = 1, dpi = 96, warning = FALSE, message = FALSE
+)
+# Formato español para las cifras dentro del texto (coma decimal, punto de miles)
+coma  <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",", big.mark = ".")
+miles <- function(x) formatC(round(x), format = "d", big.mark = ".")
+pct   <- function(x, d = 1) paste0(coma(100 * x, d), " %")
+dir_real <- "../dataReal"
+set.seed(2026)
+```
+
+```{r, carga_global}
+# Datos y objetos que se usan en todo el informe (cada uno se explica en su módulo).
+# Se calculan aquí para que la tabla de decisiones, que va primero, pueda citar cifras del código.
+tw  <- read.csv(file.path(dir_real, "gold/taiwan_gold.csv"))
+cc  <- read.csv(file.path(dir_real, "gold/ccgeneral_gold.csv"))
+cal <- read.csv(file.path(dir_real, "silver/clientes_calidad.csv"))
+sint <- read.csv("../data/bronze/synthetic_credit_card_customer_behavior_dataset.csv")
+
+bill <- paste0("BILL_AMT", 1:6)        # saldo facturado, septiembre (1) a abril (6)
+pamt <- paste0("PAY_AMT", 1:6)         # monto pagado, septiembre (1) a abril (6)
+pay  <- paste0("PAY_", 1:6)            # estado de pago: meses de atraso (<= 0: sin atraso)
+en_mora <- tw$mora == 1
+
+# La ficha que entra al PCA, a Mahalanobis y al factorial: 20 variables por cliente.
+# Montos en log(x + 1) (el saldo negativo, a favor del cliente, se trunca en 0); estados de pago tal cual.
+X_tw <- data.frame(cupo = log(tw$LIMIT_BAL), edad = tw$AGE,
+                   log1p(pmax(as.matrix(tw[bill]), 0)), log1p(as.matrix(tw[pamt])), tw[pay])
+Z_tw <- scale(X_tw)
+
+# PCA (Módulo 16): C1 positiva = más deuda; C2 positiva = más atraso; C3 positiva = más edad
+pca <- prcomp(Z_tw)
+lam <- pca$sdev^2
+pct_lam <- 100 * lam / sum(lam)
+scores_pca <- pca$x[, 1:3]
+signos_pca <- c(sign(cor(scores_pca[, 1], X_tw$BILL_AMT1)), sign(cor(scores_pca[, 2], X_tw$PAY_3)),
+                sign(cor(scores_pca[, 3], X_tw$edad)))
+scores_pca <- sweep(scores_pca, 2, signos_pca, "*")
+colnames(scores_pca) <- c("C1", "C2", "C3")
+seleccion <- function(v) v >= quantile(v, 0.8)
+costo <- data.frame(ordenando_por = c("C1 (el mejor resumen de un número)", "C2 (atraso)"),
+                    morosos = sum(en_mora),
+                    los_encuentra = c(sum(en_mora & seleccion(scores_pca[, "C1"])),
+                                      sum(en_mora & seleccion(scores_pca[, "C2"]))))
+costo$se_le_escapan <- costo$morosos - costo$los_encuentra
+
+# Mahalanobis (Módulo 13)
+p_mahal <- ncol(Z_tw)
+d2 <- mahalanobis(Z_tw, colMeans(Z_tw), cov(Z_tw))
+raros <- d2 > qchisq(0.99, df = p_mahal)
+extremo_univariado <- apply(abs(Z_tw) > 3, 1, any)
+
+# Cupo y mora (Módulos 7 y 12)
+quintil_cupo <- cut(tw$LIMIT_BAL, quantile(tw$LIMIT_BAL, 0:5 / 5), include.lowest = TRUE,
+                    labels = paste0("Q", 1:5))
+mora_quintil <- 100 * tapply(tw$mora, quintil_cupo, mean)
+
+# Lista de seguimiento (Módulo 17): atraso en el último mes; prioridad por tamaño (C1)
+expo <- pmax(tw$BILL_AMT1, 0)                     # saldo de septiembre: lo que está en juego
+lista <- tw$PAY_1 >= 1
+grande <- scores_pca[, "C1"] > median(scores_pca[, "C1"])
+prioridad <- ifelse(!lista, "C · sin seguimiento",
+                    ifelse(grande, "A · con atraso, cliente grande", "B · con atraso, cliente pequeño"))
+
+# Los tres clientes que se siguen en todo el informe
+casos <- c(`Caso 1` = 26922, `Caso 2` = 66, `Caso 3` = 32)
+fila_caso <- match(casos, tw$ID)
+stopifnot(!anyNA(fila_caso))
+r_max <- function(R) { diag(R) <- 0; apply(abs(R), 1, max) }
+```
+
+# Tabla de decisiones (datos reales) {-}
+
+**Cliente:** la Gerencia de Riesgo de Crédito de un banco emisor de
+tarjetas, la misma del informe sintético. **Su decisión:** a quién subir
+el cupo y qué clientes entran cada mes al seguimiento preventivo. **La
+pregunta:** ¿más rico, más seguro? Con datos reales se puede contestar
+con algo que el sintético no tenía: **la mora observada** el mes
+siguiente.
+
+Todas las cifras de esta tabla salen del código (bloque `carga_global` y
+módulos citados).
+
+| # | Decisión | Qué decidimos | Qué otra opción había | Qué cifra lo sostiene | Qué le cambia al cliente |
+|:-:|----|----|----|----|----|
+| 1 | ¿Qué variables entran? | Entran **`r ncol(X_tw)`**: cupo, edad, 6 saldos, 6 pagos y 6 estados de pago. Salen las derivadas (saldo y pago medios, uso del cupo, proporción pagada, meses de atraso), que son sumas o cocientes de las que entran. La **mora** no entra: es lo que se quiere encontrar y sirve para evaluar | Meter las derivadas, o resumir cada bloque en su promedio | Con las derivadas la matriz tendría columnas repetidas. La mora como variable activa haría circular la evaluación | El resumen se juzga contra una mora que no ayudó a construirlo |
+| 2 | ¿Faltantes y atípicos? | **0 faltantes, 0 duplicados, 0 clientes borrados.** Se marcan `r cal$filas[cal$regla == "EDUCATION con código no documentado (0, 5, 6)"]` códigos de educación no documentados y `r miles(cal$filas[cal$regla == "algún saldo facturado negativo (saldo a favor del cliente)"])` clientes con saldo a favor (se trunca en 0 para el logaritmo). Mahalanobis marca **`r miles(sum(raros))`** casos raros (Módulo 13) | Borrar los raros o los códigos raros | `r round(100 * mean(raros))` de cada 100 superan el corte del 99 %: la normal multivariante no se cumple con estados de pago discretos. Su mora es `r pct(mean(tw$mora[raros]))` contra `r pct(mean(tw$mora[!raros]))` del resto | No se pierde a un grupo con más mora que el promedio |
+| 3 | ¿Estandarizamos? | **Sí**, `log(x+1)` en montos y luego `scale()` | PCA en dólares taiwaneses | El cupo varía en cientos de miles; el estado de pago, de −2 a 8 | El resumen pesa el atraso tanto como el dinero |
+| 4 | ¿Tiene sentido resumir? | **Sí** | Mirar las 20 columnas | `r sum(r_max(cor(Z_tw)) > 0.6)` de las `r ncol(Z_tw)` variables tienen una compañera con $\lvert r\rvert > 0{,}6$ (los saldos de meses seguidos) | Seis meses de saldo se resumen en un número |
+| 5 | ¿Cuántas componentes? | **Dos** (Módulo 16) | Las `r sum(lam > 1)` con $\lambda > 1$ | C1 guarda `r coma(pct_lam[1], 1)` de cada 100 y C2 `r coma(pct_lam[2], 1)`. El 20 % más alto en C2 encuentra **`r miles(costo$los_encuentra[2])`** de los `r miles(sum(en_mora))` morosos | Una ficha de dos números: cuánto debe y cuánto se atrasa |
+| 6 | ¿Qué mide cada una? | **C1 = deuda y pagos (tamaño de la relación). C2 = atraso, con el cupo en contra** | Nombrar sin mirar los pesos | C2 se correlaciona `r coma(cor(scores_pca[, "C2"], X_tw$cupo), 2)` con el cupo y `r coma(cor(scores_pca[, "C2"], tw$mora), 2)` con la mora | El eje de riesgo del mapa existe en los datos reales |
+| 7 | ¿Qué pierde con un solo número? | **Un número no basta** | Ordenar solo por C1 | La C1 deja escapar **`r miles(costo$se_le_escapan[1])`** de los `r miles(sum(en_mora))` morosos (el azar dejaría escapar `r miles(0.8 * sum(en_mora))`; la C2, `r miles(costo$se_le_escapan[2])`) | El tamaño ve poco de la mora |
+| 8 | ¿Qué muestra el mapa? | **Un continuo**; el corte lo pone la Gerencia | Buscar grupos hechos | Zonas: A `r miles(sum(prioridad == "A · con atraso, cliente grande"))`, B `r miles(sum(prioridad == "B · con atraso, cliente pequeño"))` y C `r miles(sum(prioridad == "C · sin seguimiento"))` clientes. El centro de la C2 baja de `r coma(mean(scores_pca[quintil_cupo == "Q1", "C2"]), 2)` (quintil de menor cupo) a `r coma(mean(scores_pca[quintil_cupo == "Q5", "C2"]), 2)` (mayor cupo), sin dos nubes separadas (Módulo 17) | La entrada al seguimiento la decide el atraso |
+| 9 | ¿Qué decide el cliente? | **Seguir a los `r miles(sum(lista))` clientes con atraso en el último mes**, primero los grandes (**zona A, `r miles(sum(prioridad == "A · con atraso, cliente grande"))`**) | Seguir por C2 o por cupo bajo | La mora de la lista es `r pct(mean(tw$mora[lista]))` contra `r pct(mean(tw$mora[!lista]))` fuera, y la lista encuentra `r pct(sum(en_mora & lista) / sum(en_mora))` de los morosos | Una lista que en datos reales **sí** concentra la mora |
+
+------------------------------------------------------------------------
+
+# Pregunta y alcance {-}
+
+**La creencia que ponemos a prueba: «más rico, más seguro».** Es la misma
+del informe sintético. Allí el ingreso y la tarjeta no decían nada del
+riesgo. Aquí se prueba con clientes reales y con la **mora observada**.
+
+**La pregunta de negocio:** ¿el cupo y el perfil del cliente sirven para
+saber quién va a caer en mora, o solo dicen cuánto dinero hay en juego?
+¿A quién debe vigilar la Gerencia, y en qué orden? ¿Y qué conclusiones
+del informe sintético sobreviven con datos reales?
+
+**Qué hacemos con los datos.** Mahalanobis (Módulo 13), componentes
+principales (Módulos 16 y 17), análisis factorial con PCFA y PF (Módulo
+18) y MANOVA por nivel de educación (Módulo 18-B) sobre los 30.000
+clientes de Taiwán. Luego se contrasta la estructura de comportamiento
+con CC GENERAL (Módulo 19), los niveles con India (Módulo 20) y todo con
+el sintético (Módulo 21).
+
+**Qué no hacemos.**
+
+- **No predecimos.** Se describe con qué va la mora, no se arma un modelo
+  para pronosticarla. Las conclusiones son de asociación, no de causa.
+- **No decimos que estos clientes sean de India.** Son de Taiwán (2005) y
+  de un banco no identificado. Lo que se lleva a la Gerencia es la
+  **estructura**: qué va con el riesgo y qué no.
+- **El cupo no es un dato del cliente, es una decisión del banco.** Si los
+  de más cupo caen menos en mora, puede ser porque el banco ya les dio más
+  cupo a quienes pagaban bien. Eso se discute en el Módulo 12 y en «Lo que
+  no sabemos todavía».
+
+------------------------------------------------------------------------
+
+# El informe en siete secciones {-}
+
+| Sección | Qué contesta | Dónde está |
+|:--|----|----|
+| 1 · El encargo | Cliente, decisión, qué le vendemos: un **diagnóstico** | Tabla de decisiones y «Pregunta y alcance» |
+| 2 · ¿Puedo confiar en los datos? | Qué entró, qué salió, qué atípicos se estudiaron | Tabla (filas 1 a 3), Módulo 2 y Módulo 13 |
+| 3 · Lo más importante de componentes principales | Cuánto guarda, qué mide, a quién deja por fuera, el mapa con el corte | Módulos 16 y 17 |
+| 4 · ¿Qué hay detrás? Factorial con PCFA y PF | Qué comportamientos hay, y si cambian con el método | Módulo 18 |
+| 5 · ¿Los grupos son distintos? | MANOVA por educación: ¿es real?, ¿es grande?, ¿separa? | Módulo 18-B |
+| 6 · Lo que no sabemos todavía | Causas, variables que faltan, casos a los que no se aplica | Al final |
+| 7 · Lo que le recomendamos | Tres decisiones con su cifra | Al final |
+
+El contraste con el sintético, que es el propósito de este informe, está
+en los Módulos 19 a 21.
+
+**Tres clientes reales que seguimos de principio a fin** (columna `ID` de
+la base):
+
+- **Caso 1 · cliente `26922`, el que nadie ve venir.** Tiene uno de los
+  cupos más altos de la cartera y educación de posgrado, y en seis meses
+  nunca se atrasó. Cayó en mora. Muestra el límite de cualquier lista.
+- **Caso 2 · cliente `66`, el raro que se escapa.** Es de los más raros en
+  Mahalanobis sin tener ninguna variable extrema, queda fuera de la lista
+  de seguimiento y cayó en mora.
+- **Caso 3 · cliente `32`, el que cambia con el método.** Se atrasó dos
+  meses solo en el último mes. Entra o no al 20 % de mayor atraso según el
+  factorial se haga con PCFA o con PF, y cayó en mora.
+
+------------------------------------------------------------------------
+
+# Contexto: por qué estas bases
+
+El informe sintético usó 50.000 clientes simulados de India. El
+compromiso era comparar con datos reales. En India solo hay datos
+**agregados** (por banco, por distrito o encuestas), y con ellos no se
+puede hacer un PCA de clientes ni seguir casos. Por eso se buscaron bases
+públicas reales **con un registro por cliente**:
+
+```{r, inventario_bases}
+data.frame(
+  base = c("Taiwán (UCI)", "CC GENERAL (Kaggle)", "Sintético (Kaggle)"),
+  clientes = c(nrow(tw), nrow(cc), nrow(sint)),
+  variables = c(ncol(tw), ncol(cc), ncol(sint)),
+  real = c("sí", "sí", "no (simulado)"),
+  mora_observada = c("sí", "no", "no"),
+  pais = c("Taiwán", "no identificado", "India (simulado)"),
+  periodo = c("abr–sep 2005", "6 a 12 meses, sin fecha", "sin fecha"))
+```
+
+**Lectura:** la base de Taiwán es la única con **mora real**, que es justo
+lo que faltaba en el sintético para responder la pregunta de la Gerencia.
+CC GENERAL no tiene mora, pero sí las variables de comportamiento que el
+sintético usa para el factorial (compras, número de transacciones,
+avances, pagos). Por eso cumple otro papel: probar si la estructura
+«capacidad y frecuencia» del sintético aparece en clientes reales
+(Módulo 19).
+
+------------------------------------------------------------------------
+
+# Módulo 1: Inspección Previa e Importación Reproducible (S02)
+
+## Mirar antes de leer
+
+La fuente cruda de Taiwán es un `.xls` con una fila de títulos extra (la
+fila 1 dice `X1, X2, …` y los nombres reales están en la fila 2). Python
+lo lee con `header=1` en `pipeline_03b_silver_clientes.py`. Este informe
+lee el `gold`, que ya es un CSV limpio.
+
+```{r, mirar_gold}
+readLines(file.path(dir_real, "gold/taiwan_gold.csv"), n = 2)
+```
+
+**Lectura:** separador coma, punto decimal y encabezado en la primera fila.
+Se lee con `read.csv()` (bloque `carga_global`).
+
+## Dimensiones y clasificación de las variables
+
+```{r, dimensiones}
+dim(tw)
+tipo <- data.frame(
+  variable = c("LIMIT_BAL", "AGE", "BILL_AMT1–6", "PAY_AMT1–6", "PAY_1–6", "SEX", "EDUCATION",
+               "MARRIAGE", "mora"),
+  que_mide = c("cupo (NT$)", "edad (años)", "saldo facturado de cada mes (NT$)",
+               "monto pagado de cada mes (NT$)", "estado de pago de cada mes",
+               "sexo", "nivel de educación", "estado civil", "mora el mes siguiente"),
+  escala = c("razón", "razón", "razón (puede ser negativo: saldo a favor)", "razón",
+             "ordinal (−2, −1, 0 = sin atraso; 1…8 = meses de atraso)", "nominal", "ordinal",
+             "nominal", "binaria"),
+  valores_distintos = c(length(unique(tw$LIMIT_BAL)), length(unique(tw$AGE)),
+                        length(unique(tw$BILL_AMT1)), length(unique(tw$PAY_AMT1)),
+                        length(unique(tw$PAY_1)), length(unique(tw$SEX)),
+                        length(unique(tw$EDUCATION)), length(unique(tw$MARRIAGE)),
+                        length(unique(tw$mora))))
+tipo
+```
+
+**Lectura:** la base tiene `r miles(nrow(tw))` clientes y
+`r ncol(tw)` columnas (25 de la fuente más las derivadas del gold). El
+estado de pago `PAY_k` es **ordinal**: un atraso de 2 meses es peor que
+uno de 1, pero no "el doble". Se trata como número en el PCA, igual que
+el curso trata las escalas ordinales con muchas categorías, y se dice
+como límite. La edad y el cupo son de razón.
+
+## Los tres casos, tal como llegan
+
+```{r, casos_ficha}
+ficha_casos <- data.frame(caso = names(casos),
+                          tw[fila_caso, c("ID", "LIMIT_BAL", "AGE", "sexo", "educacion",
+                                          "PAY_1", "PAY_2", "PAY_3", "BILL_AMT1", "PAY_AMT1",
+                                          "meses_atraso", "mora")], row.names = NULL)
+ficha_casos
+```
+
+**Lectura:** el caso 1 tiene un cupo de NT$`r miles(ficha_casos$LIMIT_BAL[1])`,
+`r ficha_casos$meses_atraso[1]` meses con atraso y mora =
+`r ficha_casos$mora[1]`. El caso 2 tiene un cupo de
+NT$`r miles(ficha_casos$LIMIT_BAL[2])` y mora = `r ficha_casos$mora[2]`.
+El caso 3 tiene un cupo de NT$`r miles(ficha_casos$LIMIT_BAL[3])`, un
+atraso de `r ficha_casos$PAY_1[3]` meses en septiembre y mora =
+`r ficha_casos$mora[3]`. Los tres cayeron en mora. Lo que interesa es si
+el análisis los habría visto.
+
+------------------------------------------------------------------------
+
+# Módulo 2: Auditoría y Diagnóstico de Calidad (S02)
+
+```{r, calidad}
+c(celdas_vacias = sum(is.na(tw[c("LIMIT_BAL", "AGE", bill, pamt, pay)])),
+  ID_duplicados = sum(duplicated(tw$ID)),
+  cupo_no_positivo = sum(tw$LIMIT_BAL <= 0),
+  edad_fuera_de_18_a_100 = sum(tw$AGE < 18 | tw$AGE > 100))
+cal[, c("base", "regla", "filas", "accion")]
+```
+
+**Lectura:** no hay celdas vacías ni ID repetidos, y el cupo y la edad
+están en rangos posibles. A diferencia del sintético, que no tenía ningún
+problema, la base real sí trae problemas, y todos están en la bitácora
+de silver:
+
+- **Códigos no documentados:**
+  `r cal$filas[cal$regla == "EDUCATION con código no documentado (0, 5, 6)"]`
+  clientes con educación 0, 5 o 6, y
+  `r cal$filas[cal$regla == "MARRIAGE con código no documentado (0)"]`
+  con estado civil 0. Quedan como «sin dato».
+- **Estados de pago −2 y 0,** que la ficha de UCI no define:
+  `r miles(cal$filas[cal$regla == "PAY_k con códigos −2 o 0 (no están en la ficha)"])`
+  clientes los tienen en algún mes. Se leen como "sin atraso".
+- **Saldos negativos:**
+  `r miles(cal$filas[cal$regla == "algún saldo facturado negativo (saldo a favor del cliente)"])`
+  clientes, porque pagaron de más. No es un error.
+- **Saldos por encima del cupo:**
+  `r miles(cal$filas[cal$regla == "algún saldo facturado mayor que el cupo"])`
+  clientes, por intereses y cargos. Tampoco es un error.
+
+**Decisión:** no se borra a nadie. Los códigos raros se etiquetan, y el
+saldo negativo se trunca en 0 solo para poder tomar logaritmos.
+
+```{r, calidad_categoricas, fig.width=11, fig.height=4}
+par(mfrow = c(1, 3), mar = c(4, 8, 3, 1))
+barplot(sort(table(tw$educacion)), horiz = TRUE, las = 1, col = "#2B6CB0", border = NA, main = "Educación")
+barplot(sort(table(tw$estado_civil)), horiz = TRUE, las = 1, col = "#2B6CB0", border = NA, main = "Estado civil")
+barplot(table(factor(tw$mora, labels = c("al día", "mora"))), horiz = TRUE, las = 1,
+        col = c("grey70", "#C05621"), border = NA, main = "Mora el mes siguiente")
+```
+
+**Lectura:** la mora es de `r pct(mean(en_mora))`: más de uno de cada
+cinco clientes cayó en mora. Es una cartera con mucho riesgo (Taiwán vivía
+en 2005 una crisis de tarjetas de crédito). En India, la morosidad de
+tarjetas es de unos 2 de cada 100 del saldo (Módulo 20).
+
+------------------------------------------------------------------------
+
+# Módulo 3: Análisis Univariado y el Histograma (S01 & S03)
+
+```{r, univariado}
+v_uni <- c("LIMIT_BAL", "AGE", "BILL_AMT1", "PAY_AMT1", "uso_cupo", "proporcion_pagada")
+asim <- function(x) { x <- x[!is.na(x)]; mean((x - mean(x))^3) / sd(x)^3 }
+t(sapply(tw[v_uni], function(x) round(c(media = mean(x, na.rm = TRUE), mediana = median(x, na.rm = TRUE),
+                                         desv = sd(x, na.rm = TRUE), asimetria = asim(x)), 2)))
+k_sturges <- ceiling(1 + log2(nrow(tw)))
+k_sturges
+```
+
+```{r, histogramas, fig.width=11, fig.height=7}
+par(mfrow = c(2, 3))
+for (v in v_uni) hist(tw[[v]], breaks = k_sturges, col = "#2B6CB0", border = "white", main = v, xlab = "")
+```
+
+**Lectura:** con Sturges salen `r k_sturges` clases. El cupo, el saldo y el
+pago tienen colas largas a la derecha (asimetría
+`r coma(asim(tw$LIMIT_BAL), 1)`, `r coma(asim(tw$BILL_AMT1), 1)` y
+`r coma(asim(tw$PAY_AMT1), 1)`), como en el sintético, y por eso se usa
+`log(x+1)`. El pago tiene la cola más extrema: la mayoría paga poco y unos
+pocos pagan montos enormes. La **proporción pagada** tiene dos montañas:
+una cerca de 0 (paga casi nada de su factura) y otra en 1 (paga todo).
+Esa forma no se ve en el sintético.
+
+------------------------------------------------------------------------
+
+# Módulo 4: Densidad de Kernel (S04)
+
+```{r, kernel, fig.width=11, fig.height=4.5}
+par(mfrow = c(1, 2))
+d_cupo <- density(log(tw$LIMIT_BAL))
+plot(d_cupo, lwd = 2, col = "#2B6CB0", main = "log(cupo)", xlab = "log(NT$)")
+for (m in 0:1) lines(density(log(tw$LIMIT_BAL[tw$mora == m])), col = c("grey50", "#C05621")[m + 1], lty = 2, lwd = 2)
+legend("topright", c("todos", "al día", "mora"), col = c("#2B6CB0", "grey50", "#C05621"), lty = c(1, 2, 2), bty = "n")
+d_pp <- density(tw$proporcion_pagada, na.rm = TRUE, from = 0, to = 1)
+plot(d_pp, lwd = 2, col = "#2B6CB0", main = "Proporción pagada", xlab = "parte de la factura que paga")
+c(h_cupo = round(d_cupo$bw, 3), h_proporcion = round(d_pp$bw, 3))
+```
+
+**Lectura:** el ancho de banda lo escoge la regla de Silverman
+($h$ = `r coma(d_cupo$bw, 3)` para el log del cupo). La curva de los
+morosos está **corrida a la izquierda** de la de los clientes al día: los
+morosos tienen menos cupo. Es la primera señal de que, en datos reales,
+el cupo sí dice algo del riesgo. La proporción pagada confirma las dos
+montañas, en 0 y en 1.
+
+------------------------------------------------------------------------
+
+# Módulo 5: Caja y Bigotes y Atípicos Univariados (S03)
+
+```{r, tukey}
+tukey <- function(x) { q <- quantile(x, c(.25, .75)); r <- diff(q); sum(x < q[1] - 1.5 * r | x > q[2] + 1.5 * r) }
+sapply(tw[c("LIMIT_BAL", "AGE", "BILL_AMT1", "PAY_AMT1")], tukey)
+sapply(X_tw[c("cupo", "BILL_AMT1", "PAY_AMT1")], tukey)
+```
+
+```{r, cajas, fig.width=10, fig.height=4.5}
+par(mfrow = c(1, 2))
+boxplot(LIMIT_BAL ~ mora, tw, names = c("al día", "mora"), col = c("grey80", "#F6AD55"),
+        main = "Cupo según la mora", ylab = "NT$")
+boxplot(PAY_AMT1 ~ mora, tw, names = c("al día", "mora"), col = c("grey80", "#F6AD55"),
+        outline = FALSE, main = "Pago de septiembre (sin atípicos)", ylab = "NT$")
+```
+
+**Lectura:** en escala original, Tukey marca
+`r miles(tukey(tw$PAY_AMT1))` "atípicos" en el pago de septiembre. Es la
+misma lección del sintético: con colas largas, las cajas marcan como
+raro lo que solo es la cola. Con logaritmo bajan a
+`r miles(tukey(X_tw$PAY_AMT1))`. En las cajas, la mediana del cupo de los
+morosos (NT$`r miles(median(tw$LIMIT_BAL[en_mora]))`) es menor que la de
+los clientes al día (NT$`r miles(median(tw$LIMIT_BAL[!en_mora]))`).
+
+------------------------------------------------------------------------
+
+# Módulo 6: Comparación Estandarizada (S03)
+
+```{r, estandarizar, fig.width=11, fig.height=5}
+par(mfrow = c(1, 2), mar = c(7, 4, 3, 1))
+boxplot(tw[c("LIMIT_BAL", "BILL_AMT1", "PAY_AMT1", "AGE", "PAY_1")], las = 2, outline = FALSE,
+        main = "Sin estandarizar", col = "grey85")
+boxplot(Z_tw[, c("cupo", "BILL_AMT1", "PAY_AMT1", "edad", "PAY_1")], las = 2, outline = FALSE,
+        main = "log + estandarizado", col = "#BEE3F8")
+round(sapply(tw[c("LIMIT_BAL", "BILL_AMT1", "PAY_AMT1", "AGE", "PAY_1")], sd), 1)
+```
+
+**Lectura:** sin estandarizar, la desviación del cupo
+(NT$`r miles(sd(tw$LIMIT_BAL))`) aplasta al estado de pago (desviación
+`r coma(sd(tw$PAY_1), 2)`). Un PCA en esa escala sería el cupo con otro
+nombre, como pasaba con el ingreso en el sintético. **Decisión:** el PCA
+se hace sobre la matriz de correlaciones del log.
+
+------------------------------------------------------------------------
+
+# Módulo 7: Bivariado — la Primera Prueba de «Más Rico, Más Seguro» (S01 & S03 & S04)
+
+```{r, cupo_mora}
+round(mora_quintil, 1)
+c(cor_cupo_mora = round(cor(tw$LIMIT_BAL, tw$mora), 3),
+  cor_logcupo_meses_atraso = round(cor(X_tw$cupo, tw$meses_atraso), 3),
+  cor_edad_mora = round(cor(tw$AGE, tw$mora), 3))
+```
+
+```{r, cupo_mora_plot, fig.width=8, fig.height=4.5}
+barplot(mora_quintil, col = "#C05621", border = NA, ylim = c(0, max(mora_quintil) * 1.2),
+        names.arg = c("Q1 (menor cupo)", "Q2", "Q3", "Q4", "Q5 (mayor cupo)"),
+        ylab = "de cada 100, cuántos caen en mora", main = "Mora según el cupo")
+text(seq(0.7, by = 1.2, length.out = 5), mora_quintil, coma(mora_quintil, 1), pos = 3)
+abline(h = 100 * mean(en_mora), lty = 2)
+```
+
+**Lectura:** **en datos reales, la creencia se cumple en parte.** De los
+clientes con menos cupo, `r coma(mora_quintil[1], 1)` de cada 100 cayeron
+en mora; de los de más cupo, `r coma(mora_quintil[5], 1)`. La correlación
+es baja (`r coma(cor(tw$LIMIT_BAL, tw$mora), 2)`), pero el gradiente es
+claro y va siempre en la misma dirección. **Lo que significa:** a
+diferencia del sintético, donde el ingreso y el puntaje no tenían nada
+que ver, aquí el cupo sí va con el riesgo. **Qué no significa:** que dar
+más cupo baje la mora. El banco asigna el cupo mirando la historia del
+cliente; el Módulo 12 lo revisa.
+
+```{r, dispersion, fig.width=8, fig.height=5.5}
+idx <- sample(nrow(tw), 4000)
+plot(X_tw$BILL_AMT2[idx], X_tw$BILL_AMT1[idx], pch = 16, cex = 0.4,
+     col = adjustcolor(ifelse(en_mora[idx], "#C05621", "#2B6CB0"), 0.5),
+     xlab = "log(saldo de agosto + 1)", ylab = "log(saldo de septiembre + 1)",
+     main = "Saldo de un mes contra el del mes siguiente")
+c(r_log = round(cor(X_tw$BILL_AMT1, X_tw$BILL_AMT2), 3), r_original = round(cor(tw$BILL_AMT1, tw$BILL_AMT2), 3))
+```
+
+**Lectura:** el saldo de septiembre y el de agosto se correlacionan
+`r coma(cor(tw$BILL_AMT1, tw$BILL_AMT2), 2)`: **es casi la misma
+variable medida dos veces**. Seis meses de saldo son, en buena parte, un
+solo dato repetido, y eso es lo que el PCA va a resumir. Hay una franja
+de clientes con saldo 0 en un mes y saldo positivo en el otro (las líneas
+pegadas a los ejes): son tarjetas que se usan de forma intermitente.
+
+------------------------------------------------------------------------
+
+# Módulo 8: Estructura Multivariada Conjunta (S01 & S03 & S05)
+
+```{r, correlaciones, fig.width=9, fig.height=8}
+R_tw <- cor(Z_tw)
+corrplot::corrplot(R_tw, method = "color", tl.cex = 0.7, tl.col = "black",
+                   title = "Correlaciones de la ficha real (log, estandarizada)", mar = c(0, 0, 2, 0))
+bloque <- c("cupo", "edad", rep("saldo", 6), rep("pago", 6), rep("atraso", 6))
+prom_bloque <- sapply(unique(bloque), function(a) sapply(unique(bloque), function(b) {
+  m <- R_tw[bloque == a, bloque == b, drop = FALSE]
+  if (a == b && nrow(m) > 1) mean(m[upper.tri(m)]) else mean(m) }))
+round(prom_bloque, 2)
+```
+
+**Lectura:** la matriz tiene tres bloques claros: los **seis saldos**
+entre sí (correlación media
+`r coma(prom_bloque["saldo", "saldo"], 2)`), los **seis estados de pago**
+(`r coma(prom_bloque["atraso", "atraso"], 2)`) y los **seis pagos**
+(`r coma(prom_bloque["pago", "pago"], 2)`). El cupo va con los pagos
+(`r coma(prom_bloque["cupo", "pago"], 2)`) y **en contra del atraso**
+(`r coma(prom_bloque["cupo", "atraso"], 2)`). La edad no va con nada
+(su mayor $|r|$ es `r coma(r_max(R_tw)["edad"], 2)`). Es una ficha con
+tres comportamientos (deber, pagar, atrasarse) y dos datos de perfil.
+
+```{r, paralelas, fig.width=11, fig.height=5}
+idx_p <- sample(nrow(tw), 600)
+MASS::parcoord(Z_tw[idx_p, c("cupo", "BILL_AMT1", "BILL_AMT4", "PAY_AMT1", "PAY_AMT4", "PAY_1", "PAY_4")],
+               col = adjustcolor(ifelse(en_mora[idx_p], "#C05621", "#2B6CB0"), 0.35), lwd = 1,
+               main = "Coordenadas paralelas: naranja = mora")
+```
+
+**Lectura:** las líneas naranjas (mora) bajan en el cupo y suben en los
+estados de pago (`PAY_1`, `PAY_4`). En saldos y pagos se mezclan con las
+azules. El riesgo se ve en el atraso, no en cuánto se debe.
+
+------------------------------------------------------------------------
+
+# Módulo 9: Vector de Medias, Centroide y Distancia Euclidiana (S06)
+
+```{r, centroide}
+centro <- colMeans(X_tw)
+round(centro[c("cupo", "edad", "BILL_AMT1", "PAY_AMT1", "PAY_1")], 2)
+d_euc_bruto <- sqrt(rowSums(sweep(as.matrix(tw[c("LIMIT_BAL", "AGE", "PAY_1")]), 2,
+                                  colMeans(tw[c("LIMIT_BAL", "AGE", "PAY_1")]))^2))
+d_euc_z <- sqrt(rowSums(Z_tw^2))
+c(cor_distancia_bruta_con_cupo = round(cor(d_euc_bruto, abs(tw$LIMIT_BAL - mean(tw$LIMIT_BAL))), 3),
+  cor_distancia_z_con_d2_Mahalanobis = round(cor(d_euc_z^2, d2), 3))
+```
+
+**Lectura:** en unidades originales, la distancia euclidiana al centro es
+el cupo con otro nombre (correlación
+`r coma(cor(d_euc_bruto, abs(tw$LIMIT_BAL - mean(tw$LIMIT_BAL))), 2)`): la
+edad y el atraso no cuentan. Estandarizando mejora, pero sigue sumando
+seis veces el mismo saldo como si fueran seis datos distintos. La
+distancia euclidiana estandarizada y la de Mahalanobis se correlacionan
+solo `r coma(cor(d_euc_z^2, d2), 2)`: Mahalanobis descuenta lo que las
+variables repiten, y por eso se usa en el Módulo 13.
+
+------------------------------------------------------------------------
+
+# Módulo 10: La Matriz de Covarianzas (S07)
+
+```{r, covarianza}
+S_tw <- cov(X_tw)
+ev <- eigen(cor(X_tw))$values
+c(varianza_total_z = round(sum(diag(cor(X_tw))), 1),
+  varianza_generalizada_z = signif(det(cor(X_tw)), 3),
+  valor_propio_minimo = round(min(ev), 3),
+  condicion = round(max(ev) / min(ev), 0))
+# Si se agrega el saldo total (suma exacta de los seis saldos) la matriz se vuelve singular
+saldos_brutos <- as.matrix(tw[bill])
+X_con_derivadas <- cbind(saldos_brutos, saldo_total = rowSums(saldos_brutos))
+c(valor_propio_minimo_seis_saldos = signif(min(eigen(cor(saldos_brutos))$values), 3),
+  valor_propio_minimo_con_saldo_total = signif(min(eigen(cor(X_con_derivadas))$values), 3))
+```
+
+**Lectura:** el determinante de $\mathbf{R}$ es
+`r coma(det(cor(X_tw)) * 1e9, 1)` en mil millones, muy cercano a cero: hay mucha redundancia
+(los seis saldos). Pero el valor propio más pequeño
+(`r coma(min(ev), 3)`) no es cero, así que $\mathbf{S}$ se puede invertir
+y Mahalanobis funciona. Si a los seis saldos se les agregara el saldo total,
+que es su suma exacta, el valor propio mínimo pasaría de
+`r coma(min(eigen(cor(saldos_brutos))$values), 3)` a menos de una milésima
+(`r coma(abs(min(eigen(cor(X_con_derivadas))$values)), 3)`),
+y $\mathbf{S}$ ya no se podría invertir. Es la misma razón
+por la que el sintético sacó `Monthly_Spending`. **Decisión:** las
+derivadas no entran a la ficha.
+
+------------------------------------------------------------------------
+
+# Módulo 11: Distribución Conjunta y Marginales (S08 & S09)
+
+```{r, conjunta}
+atraso_sep <- cut(tw$PAY_1, c(-Inf, 0, 1, Inf), labels = c("sin atraso", "1 mes", "2+ meses"))
+conj <- prop.table(table(atraso_sep = atraso_sep, mora = factor(tw$mora, labels = c("al día", "mora"))))
+round(100 * conj, 1)
+round(100 * (conj - outer(rowSums(conj), colSums(conj))), 1)   # conjunta menos producto de marginales
+```
+
+**Lectura:** si el atraso de septiembre y la mora de octubre fueran
+independientes, la tabla conjunta sería el producto de las marginales.
+La diferencia muestra que no lo es: hay
+`r coma(100 * (conj["2+ meses", "mora"] - rowSums(conj)["2+ meses"] * colSums(conj)["mora"]), 1)`
+puntos de más en la casilla «2+ meses y mora». **Las marginales solas no
+muestran eso:** saber que hay `r pct(colSums(conj)["mora"])` de morosos y
+`r pct(rowSums(conj)["2+ meses"])` con dos o más meses de atraso no dice
+que sean, en buena parte, los mismos clientes.
+
+------------------------------------------------------------------------
+
+# Módulo 12: Distribución Condicional — ¿el Cupo Importa si Ya Se Sabe el Atraso? (S10)
+
+La pregunta de este módulo es la más importante para leer el Módulo 7.
+Si el banco da más cupo a quien paga bien, la relación cupo–mora podría
+ser solo el atraso visto de otra forma. Se mira la mora por quintil de
+cupo **dentro** de cada grupo de atraso.
+
+```{r, condicional}
+al_dia <- ifelse(tw$PAY_1 >= 1, "con atraso en septiembre", "al día en septiembre")
+mora_cond <- 100 * tapply(tw$mora, list(quintil_cupo, al_dia), mean)
+round(mora_cond, 1)
+round(100 * tapply(tw$PAY_1 >= 1, quintil_cupo, mean), 1)   # % con atraso en cada quintil
+```
+
+```{r, condicional_plot, fig.width=8, fig.height=4.8}
+matplot(mora_cond, type = "b", pch = 19, lty = 1, lwd = 2, col = c("#2B6CB0", "#C05621"),
+        xaxt = "n", xlab = "quintil de cupo", ylab = "de cada 100, cuántos caen en mora",
+        main = "Mora por cupo, dentro de cada grupo de atraso", ylim = c(0, 65))
+axis(1, 1:5, paste0("Q", 1:5))
+legend("topright", colnames(mora_cond), col = c("#2B6CB0", "#C05621"), pch = 19, lwd = 2, bty = "n")
+```
+
+**Lectura:** **el cupo sigue importando después de condicionar.** Entre
+los clientes al día, la mora baja de
+`r coma(mora_cond[1, "al día en septiembre"], 1)` a
+`r coma(mora_cond[5, "al día en septiembre"], 1)` de cada 100 del primer
+al último quintil de cupo. Entre los atrasados, de
+`r coma(mora_cond[1, "con atraso en septiembre"], 1)` a
+`r coma(mora_cond[5, "con atraso en septiembre"], 1)`. Pero el atraso pesa
+mucho más: en cada quintil, el atrasado tiene entre
+`r coma(min(mora_cond[, 2] / mora_cond[, 1]), 1)` y
+`r coma(max(mora_cond[, 2] / mora_cond[, 1]), 1)` veces la mora del que
+está al día. **Lo que significa:** el cupo resume algo de la historia
+crediticia que el atraso de un solo mes no ve, pero el atraso es la señal
+principal. **No es Simpson:** la dirección no se invierte al condicionar,
+solo se achica.
+
+------------------------------------------------------------------------
+
+# Módulo 13: Normal Multivariante, Mahalanobis y Q-Q
+
+```{r, qq, fig.width=7, fig.height=6}
+n_qq <- nrow(Z_tw)
+qqplot(qchisq(ppoints(n_qq), df = p_mahal), sort(d2), pch = 16, cex = 0.4, col = "#2B6CB0",
+       xlab = expression(paste("cuantiles teóricos ", chi^2, "(20)")), ylab = expression(d^2),
+       main = "Q-Q de Mahalanobis contra la chi-cuadrado")
+abline(0, 1, col = "#C05621", lwd = 2)
+c(casos_raros = sum(raros), esperados_si_fuera_normal = round(0.01 * nrow(tw)),
+  raros_sin_variable_extrema = sum(raros & !extremo_univariado))
+```
+
+**Lectura:** el Q-Q se despega hacia arriba muy pronto. La distribución
+**no es normal multivariante**: tiene muchas más distancias grandes de
+las que tendría una normal. Por eso el corte del 99 % marca
+`r miles(sum(raros))` clientes cuando esperaría
+`r miles(0.01 * nrow(tw))`. Con datos reales es lo esperable: los estados
+de pago son discretos y los saldos tienen una masa en cero. De los raros,
+`r miles(sum(raros & !extremo_univariado))`
+(`r round(100 * mean(!extremo_univariado[raros]))` %) **no tienen
+ninguna variable a más de tres desviaciones**: son invisibles para la
+revisión columna por columna, como en el sintético.
+
+```{r, raros_perfil}
+round(rbind(raros = c(mora = mean(tw$mora[raros]), sapply(tw[raros, c("LIMIT_BAL", "meses_atraso", "proporcion_pagada")], median, na.rm = TRUE)),
+            resto = c(mora = mean(tw$mora[!raros]), sapply(tw[!raros, c("LIMIT_BAL", "meses_atraso", "proporcion_pagada")], median, na.rm = TRUE))), 3)
+R_con <- cor(Z_tw); R_sin <- cor(Z_tw[!raros, ])
+c(cambio_maximo_en_R_sin_los_raros = round(max(abs(R_con - R_sin)), 3))
+```
+
+**Lectura:** los raros tienen **más mora**
+(`r pct(mean(tw$mora[raros]))` contra `r pct(mean(tw$mora[!raros]))`).
+Pasa lo mismo que en el sintético, donde los raros tenían peor puntaje.
+Quitarlos mueve alguna correlación hasta
+`r coma(max(abs(R_con - R_sin)), 2)`, más que en el sintético: con datos
+reales, los raros sí pesan en la estructura. **Decisión:** no se borran;
+se marcan, y el PCA se hace con todos.
+
+**Los tres casos en Mahalanobis.**
+
+```{r, casos_mahalanobis}
+casos_mahal <- data.frame(
+  caso = names(casos), d2 = round(d2[fila_caso], 1), corte_99 = round(qchisq(0.99, p_mahal), 1),
+  raro = raros[fila_caso], alguna_variable_a_mas_de_3_desv = extremo_univariado[fila_caso],
+  desviacion_mas_grande = round(apply(abs(Z_tw[fila_caso, ]), 1, max), 2),
+  se_aparta_en = sapply(fila_caso, function(i) {
+    z <- Z_tw[i, ]; k <- order(-abs(z))[1:3]
+    paste0(names(z)[k], " (", sprintf("%+.1f", z[k]), ")", collapse = ", ") }),
+  row.names = NULL)
+casos_mahal
+c(caso_2_puesto_entre_los_invisibles = sum(d2[raros & !extremo_univariado] >= d2[fila_caso[2]]))
+```
+
+**Lectura:** el caso 2 tiene una distancia de
+`r coma(casos_mahal$d2[2], 1)`, muy por encima del corte de
+`r coma(casos_mahal$corte_99[1], 1)`, y ninguna variable a más de
+`r coma(casos_mahal$desviacion_mas_grande[2], 1)` desviaciones. Lo raro es
+la combinación (ver la columna `se_aparta_en`). El caso 1
+(`r coma(casos_mahal$d2[1], 1)`) es un cliente común para Mahalanobis.
+Nada en su ficha avisa de la mora. El caso 3
+(`r coma(casos_mahal$d2[3], 1)`) está
+`r ifelse(casos_mahal$raro[3], "por encima", "por debajo")` del corte.
+
+------------------------------------------------------------------------
+
+# Módulo 14: Pruebas de Hipótesis
+
+```{r, pruebas}
+chi_ed <- chisq.test(table(tw$grupo_educacion[tw$grupo_educacion != "otros-sin dato"],
+                           tw$mora[tw$grupo_educacion != "otros-sin dato"]))
+t_cupo <- t.test(LIMIT_BAL ~ mora, data = tw)
+ct_cupo <- cor.test(tw$LIMIT_BAL, tw$mora)
+data.frame(prueba = c("educación × mora (chi-cuadrado)", "cupo según mora (t de Welch)",
+                      "correlación cupo–mora"),
+           estadistico = round(c(chi_ed$statistic, t_cupo$statistic, ct_cupo$statistic), 1),
+           valor_p = signif(c(chi_ed$p.value, t_cupo$p.value, ct_cupo$p.value), 2))
+# Normalidad: Shapiro solo admite 5.000; se usa una muestra
+shapiro.test(sample(X_tw$cupo, 5000))$p.value
+```
+
+**Lectura:** las tres pruebas rechazan con valores $p$ minúsculos. Con
+`r miles(nrow(tw))` clientes, cualquier diferencia sale significativa (la
+lección del Módulo 14 del sintético). Por eso **lo que se lee es el
+tamaño**: la diferencia de cupo entre morosos y no morosos es de
+NT$`r miles(diff(rev(t_cupo$estimate)))` en promedio, y la correlación
+cupo–mora es de `r coma(ct_cupo$estimate, 2)`. Es pequeña, aunque el
+gradiente por quintiles (Módulo 7) es claro. Shapiro rechaza la
+normalidad del log del cupo, como era de esperar.
+
+------------------------------------------------------------------------
+
+# Módulo 15: Preparación de los Datos para PCA
+
+```{r, preparacion}
+data.frame(variable = colnames(X_tw),
+           transformacion = c("log", "ninguna", rep("log(max(x, 0) + 1)", 6), rep("log(x + 1)", 6), rep("ninguna (ordinal)", 6)),
+           asimetria_antes = round(c(asim(tw$LIMIT_BAL), asim(tw$AGE), sapply(tw[bill], asim), sapply(tw[pamt], asim), sapply(tw[pay], asim)), 2),
+           asimetria_despues = round(sapply(X_tw, asim), 2))
+```
+
+**Lectura:** el logaritmo baja mucho la asimetría de los pagos y del
+cupo. En los saldos la invierte: queda negativa, porque los saldos en
+cero se amontonan a la izquierda. Es un costo conocido de
+`log(x+1)` cuando hay muchos ceros. Se acepta porque la alternativa (sin
+logaritmo) deja que unos pocos saldos gigantes manden en el PCA.
+**Decisión:** la ficha de `r ncol(X_tw)` variables de la tabla de
+decisiones, estandarizada.
+
+------------------------------------------------------------------------
+
+# Módulo 16: Componentes Principales I — ¿Un Número o Varios?
+
+```{r, pca_varianza}
+data.frame(componente = paste0("C", 1:6), valor_propio = round(lam[1:6], 2),
+           de_cada_100 = round(pct_lam[1:6], 1), acumulado = round(cumsum(pct_lam)[1:6], 1))
+```
+
+```{r, pca_codo, fig.width=8, fig.height=4.5}
+barplot(pct_lam[1:10], names.arg = paste0("C", 1:10), col = c("#2B6CB0", "#C05621", rep("grey75", 8)),
+        border = NA, ylab = "de cada 100 partes", main = "¿Cuánto guarda cada componente?")
+abline(h = 100 / ncol(Z_tw), lty = 2)
+```
+
+**Lectura:** la C1 guarda `r coma(pct_lam[1], 1)` de cada 100 partes de
+la información de las `r ncol(Z_tw)` columnas y la C2,
+`r coma(pct_lam[2], 1)`. Juntas guardan `r coma(sum(pct_lam[1:2]), 1)`.
+La C3 y la C4 apenas pasan lo que guardaría una sola variable (la línea
+punteada, `r coma(100 / ncol(Z_tw), 1)`): guardan `r coma(pct_lam[3], 1)` y
+`r coma(pct_lam[4], 1)`. Desde la C`r sum(lam > 1) + 1` cada componente
+guarda menos que eso (la C`r sum(lam > 1) + 1`, `r coma(pct_lam[sum(lam > 1) + 1], 1)`).
+Kaiser diría `r sum(lam > 1)` componentes, pero la C3 y la C4 apenas pasan
+de 1 ($\lambda$ = `r coma(lam[3], 2)` y `r coma(lam[4], 2)`).
+
+```{r, pca_pesos}
+pesos <- sweep(pca$rotation[, 1:3], 2, signos_pca, "*"); colnames(pesos) <- c("C1", "C2", "C3")
+round(pesos, 2)
+round(cor(scores_pca, cbind(mora = tw$mora, meses_atraso = tw$meses_atraso, uso_cupo = tw$uso_cupo,
+                            proporcion_pagada = tw$proporcion_pagada, cupo = X_tw$cupo, edad = tw$AGE),
+          use = "pairwise.complete.obs"), 2)
+```
+
+```{r, pca_pesos_plot, fig.width=11, fig.height=6}
+par(mfrow = c(1, 2), mar = c(4, 7, 3, 1))
+for (k in 1:2) barplot(rev(pesos[, k]), horiz = TRUE, las = 1, cex.names = 0.7, border = NA,
+                       col = rev(ifelse(pesos[, k] > 0, "#2B6CB0", "#C05621")),
+                       main = paste0("Pesos de la C", k), xlim = c(-0.45, 0.45))
+```
+
+**Lectura:**
+
+- **C1 · deuda y pagos (tamaño de la relación con el banco).** Los seis
+  saldos y los seis pagos pesan entre
+  `r coma(min(pesos[c(bill, pamt), "C1"]), 2)` y
+  `r coma(max(pesos[c(bill, pamt), "C1"]), 2)`. El cupo pesa solo
+  `r coma(pesos["cupo", "C1"], 2)`. Es cuánto usa y cuánto mueve la
+  tarjeta. Se correlaciona solo `r coma(cor(scores_pca[, "C1"], tw$mora), 2)`
+  con la mora, pero también va con el uso del cupo
+  (`r coma(cor(scores_pca[, "C1"], tw$uso_cupo), 2)`) y en contra de la
+  proporción pagada
+  (`r coma(cor(scores_pca[, "C1"], tw$proporcion_pagada, use = "complete.obs"), 2)`).
+  Por eso **el tamaño ve algo del riesgo, pero poco**: menos que la C2 y
+  más que en el sintético (ver «qué pierde con un número», abajo).
+- **C2 · atraso (riesgo).** Los seis estados de pago pesan entre
+  `r coma(min(pesos[pay, "C2"]), 2)` y `r coma(max(pesos[pay, "C2"]), 2)`,
+  y el cupo y los pagos pesan **en contra**
+  (`r coma(pesos["cupo", "C2"], 2)` el cupo). Se correlaciona
+  `r coma(cor(scores_pca[, "C2"], tw$mora), 2)` con la mora y
+  `r coma(cor(scores_pca[, "C2"], tw$meses_atraso), 2)` con los meses de
+  atraso.
+- **C3 · edad y tiempo.** La edad pesa
+  `r coma(pesos["edad", "C3"], 2)`; el resto de la C3 contrapone los meses
+  recientes a los antiguos.
+
+**La diferencia con el sintético:** allí la C2 de riesgo era casi solo el
+`Credit_Score` y el cupo no pesaba nada en ella. Aquí **el cupo entra en el
+eje de riesgo, del lado seguro**. El riesgo y el cupo no son
+perpendiculares.
+
+```{r, pca_costo}
+costo
+c(morosos_que_encontraria_el_azar = round(0.2 * sum(en_mora)))
+```
+
+```{r, pca_costo_plot, fig.width=8, fig.height=3.8}
+par(mar = c(4, 14, 3, 1))
+barplot(rev(costo$los_encuentra), names.arg = rev(costo$ordenando_por), horiz = TRUE, las = 1,
+        border = NA, col = c("#C05621", "#2B6CB0"), xlim = c(0, sum(en_mora)),
+        xlab = "morosos que encuentra el 20 % más alto", main = "¿Qué encuentra cada resumen?")
+abline(v = 0.2 * sum(en_mora), lty = 2)
+```
+
+**Lectura (qué pierde con un número):** si la Gerencia ordenara a los
+clientes por la C1 y vigilara al 20 % más alto, encontraría
+`r miles(costo$los_encuentra[1])` de los `r miles(sum(en_mora))` morosos,
+cuando el azar encontraría `r miles(0.2 * sum(en_mora))`. Es
+`r coma(100 * costo$los_encuentra[1] / sum(en_mora), 0)` de cada 100 contra
+20: la C1 ve algo más que el azar, porque los clientes que deben mucho
+y pagan poco de su factura caen más en mora. En el sintético la C1 no
+superaba al azar. Con la C2
+encuentra `r miles(costo$los_encuentra[2])`, el
+`r round(100 * costo$los_encuentra[2] / sum(en_mora))` %. **Un número no
+basta:** con la C1 sola se le escapan
+`r miles(costo$se_le_escapan[1])` morosos. **Decisión:** dos componentes,
+C1 para el tamaño y C2 para el riesgo.
+
+------------------------------------------------------------------------
+
+# Módulo 17: Componentes Principales II — el Mapa de la Cartera
+
+```{r, mapa, fig.width=8, fig.height=6.5}
+idx_mapa <- sample(nrow(tw), 6000)
+plot(scores_pca[idx_mapa, "C1"], scores_pca[idx_mapa, "C2"], pch = 16, cex = 0.45, asp = 1,
+     col = adjustcolor(ifelse(en_mora[idx_mapa], "#C05621", "#2B6CB0"), 0.45),
+     xlab = "C1 · deuda y pagos", ylab = "C2 · atraso", main = "El mapa: naranja = cayó en mora")
+legend("topright", c("al día", "mora"), col = c("#2B6CB0", "#C05621"), pch = 16, bty = "n")
+```
+
+**Lectura:** los morosos se concentran **arriba** (más atraso), en todo
+el ancho de la deuda. Las bandas horizontales son los estados de pago
+discretos. No hay dos nubes separadas: el riesgo es un continuo, como en
+el sintético. A diferencia del sintético, aquí el eje vertical sí separa
+a los morosos de los que pagan, aunque con mucha mezcla.
+
+### El biplot: clientes y variables en el mismo mapa
+
+```{r, biplot_real, fig.width=8, fig.height=6.5}
+idx_bi <- sample(nrow(tw), 2500)
+esc <- 0.8 * max(abs(scores_pca[idx_bi, 1:2])) / max(sqrt(rowSums(pesos[, 1:2]^2)))
+lim_x <- range(scores_pca[idx_bi, "C1"], 1.2 * esc * pesos[, "C1"])
+lim_y <- range(scores_pca[idx_bi, "C2"], 1.2 * esc * pesos[, "C2"])
+plot(scores_pca[idx_bi, "C1"], scores_pca[idx_bi, "C2"], pch = 16, cex = 0.4, asp = 1, xlim = lim_x, ylim = lim_y,
+     col = adjustcolor("grey55", 0.35), xlab = "C1 · deuda y pagos", ylab = "C2 · atraso",
+     main = "Biplot: flechas = pesos de cada variable")
+bloque_bi <- ifelse(rownames(pesos) %in% bill, "#2B6CB0", ifelse(rownames(pesos) %in% pamt, "#2F855A",
+             ifelse(rownames(pesos) %in% pay, "#C05621", "black")))
+arrows(0, 0, esc * pesos[, "C1"], esc * pesos[, "C2"], length = 0.06, col = bloque_bi, lwd = 1.6)
+etiq <- c("cupo", "BILL_AMT1", "PAY_AMT1", "PAY_1", "PAY_6")
+text(esc * pesos[etiq, "C1"] * 1.12, esc * pesos[etiq, "C2"] * 1.12, etiq, cex = 0.75, col = bloque_bi[match(etiq, rownames(pesos))])
+legend("bottomright", c("saldos", "pagos", "estados de pago", "cupo y edad"),
+       col = c("#2B6CB0", "#2F855A", "#C05621", "black"), lwd = 2, bty = "n", cex = 0.8)
+```
+
+**Lectura:** las flechas de los saldos apuntan a la derecha (C1), las de
+los estados de pago hacia arriba (C2, entre
+`r coma(min(pesos[pay, "C2"]), 2)` y `r coma(max(pesos[pay, "C2"]), 2)`),
+las de los pagos hacia abajo y a la derecha (en la C2, entre
+`r coma(min(pesos[pamt, "C2"]), 2)` y `r coma(max(pesos[pamt, "C2"]), 2)`)
+y la del cupo hacia abajo (`r coma(pesos["cupo", "C2"], 2)` en la C2). La
+edad es la flecha más corta: casi no entra en el mapa.
+**Lo que significa:** en el mapa, deber mucho y atrasarse son direcciones
+distintas, y pagar más o tener más cupo es ir en contra del atraso. Es la
+misma lectura del biplot del sintético, con una diferencia: allí el cupo
+no tenía dirección de riesgo. **Qué decide:** el eje vertical es el de
+vigilancia, y el horizontal el de orden.
+
+```{r, mapa_grupos}
+centros_ed <- aggregate(scores_pca[, 1:2], list(educacion = tw$grupo_educacion), mean)
+centros_ed[, 2:3] <- round(centros_ed[, 2:3], 2); centros_ed
+centros_q <- aggregate(scores_pca[, 1:2], list(quintil_cupo = quintil_cupo), mean)
+centros_q[, 2:3] <- round(centros_q[, 2:3], 2); centros_q
+```
+
+**Lectura:** por educación, los centros del mapa están muy cerca entre sí
+(en la C2 van de `r coma(min(centros_ed$C2), 2)` a
+`r coma(max(centros_ed$C2), 2)` desviaciones). Por quintil de cupo, en
+cambio, la C2 baja de `r coma(centros_q$C2[1], 2)` a
+`r coma(centros_q$C2[5], 2)`: el cupo se mueve con el eje de riesgo. La
+MANOVA del Módulo 18-B mide si la educación separa.
+
+## La decisión: el mapa de seguimiento
+
+En el sintético, la lista final usó el puntaje directamente, porque la C2
+era el puntaje con ruido. Aquí la señal directa es el **atraso del último
+mes** (`PAY_1 ≥ 1`), que la Gerencia ve cada mes sin calcular nada. Se
+compara con la lista de la C2 (más de una desviación arriba) y, como hay
+mora real, se mide cuánta mora encuentra cada una.
+
+```{r, listas}
+lista_c2 <- scores_pca[, "C2"] > sd(scores_pca[, "C2"])
+lista_cupo_bajo <- quintil_cupo == "Q1"
+evalua <- function(L) c(clientes = sum(L), mora_en_la_lista = round(100 * mean(tw$mora[L]), 1),
+                        mora_fuera = round(100 * mean(tw$mora[!L]), 1),
+                        morosos_encontrados = sum(en_mora & L),
+                        de_cada_100_morosos = round(100 * sum(en_mora & L) / sum(en_mora), 1),
+                        de_cada_100_del_saldo = round(100 * sum(expo[L]) / sum(expo), 1))
+tabla_listas <- rbind(`atraso en septiembre (PAY_1 >= 1)` = evalua(lista),
+                      `C2 > 1 desviación` = evalua(lista_c2),
+                      `cupo en el quintil más bajo` = evalua(lista_cupo_bajo))
+tabla_listas
+```
+
+**Lectura:** la lista por atraso tiene `r miles(sum(lista))` clientes. Su
+mora es `r coma(tabla_listas[1, "mora_en_la_lista"], 1)` de cada 100,
+contra `r coma(tabla_listas[1, "mora_fuera"], 1)` fuera, y encuentra
+`r coma(tabla_listas[1, "de_cada_100_morosos"], 1)` de cada 100 morosos.
+La lista de la C2 es más pequeña y más «pura»
+(`r coma(tabla_listas[2, "mora_en_la_lista"], 1)` de mora) pero encuentra
+menos (`r coma(tabla_listas[2, "de_cada_100_morosos"], 1)`). Vigilar al
+quintil de menor cupo, que es lo que haría la creencia «más rico, más
+seguro», encuentra `r coma(tabla_listas[3, "de_cada_100_morosos"], 1)`
+de cada 100 con una lista de tamaño parecido. **El atraso gana a la
+creencia**, aunque la creencia no esté del todo equivocada en estos
+datos.
+
+```{r, lista_final}
+tabla_final <- data.frame(
+  zona = sort(unique(prioridad)), clientes = as.vector(table(prioridad)),
+  mora_de_cada_100 = round(100 * tapply(tw$mora, prioridad, mean), 1),
+  cupo_mediano = as.vector(tapply(tw$LIMIT_BAL, prioridad, median)),
+  saldo_mediano = round(as.vector(tapply(expo, prioridad, median))), row.names = NULL)
+tabla_final$de_cada_100_del_saldo_de_la_lista <- ifelse(tabla_final$zona == "C · sin seguimiento", NA,
+  round(100 * tapply(expo, prioridad, sum) / sum(expo[lista]), 1))
+tabla_final$de_cada_100_del_saldo_de_los_morosos <- round(100 * tapply(expo * en_mora, prioridad, sum) / sum(expo[en_mora]), 1)
+tabla_final
+```
+
+```{r, lista_final_plot, fig.width=7.5, fig.height=6}
+col_pri <- c("A · con atraso, cliente grande" = "#9B2C2C", "B · con atraso, cliente pequeño" = "#C05621",
+             "C · sin seguimiento" = "grey80")
+plot(scores_pca[idx_mapa, "C1"], scores_pca[idx_mapa, "C2"], pch = 16, cex = 0.45, asp = 1,
+     col = adjustcolor(col_pri[prioridad[idx_mapa]], 0.6), xlab = "C1 · deuda y pagos", ylab = "C2 · atraso",
+     main = "El mapa de seguimiento y los tres casos")
+points(scores_pca[fila_caso, "C1"], scores_pca[fila_caso, "C2"], pch = 21, bg = "#2B6CB0", col = "white", cex = 2.4, lwd = 2)
+text(scores_pca[fila_caso, "C1"], scores_pca[fila_caso, "C2"], names(casos), pos = 3, font = 2)
+legend("bottomright", names(col_pri), col = col_pri, pch = 16, bty = "n", cex = 0.8)
+```
+
+**Lectura:** la zona A tiene `r miles(tabla_final$clientes[1])` clientes,
+con mora de `r coma(tabla_final$mora_de_cada_100[1], 1)` de cada 100, y
+concentra `r coma(tabla_final$de_cada_100_del_saldo_de_la_lista[1], 1)`
+de cada 100 NT$ del saldo de la lista. Además tiene
+`r coma(tabla_final$de_cada_100_del_saldo_de_los_morosos[1], 1)` de cada
+100 NT$ que deben todos los morosos de la cartera. La zona B es más
+grande en clientes (`r miles(tabla_final$clientes[2])`) pero pesa poco en
+dinero. **Lo que decide:** igual que en el sintético, una regla de riesgo
+decide quién entra (aquí, el atraso), y el tamaño (C1) decide el orden.
+
+**Los tres casos en el mapa.**
+
+```{r, casos_mapa}
+casos_pca <- data.frame(caso = names(casos), C1 = round(scores_pca[fila_caso, "C1"], 2),
+                        percentil_C1 = round(100 * ecdf(scores_pca[, "C1"])(scores_pca[fila_caso, "C1"])),
+                        C2 = round(scores_pca[fila_caso, "C2"], 2),
+                        percentil_C2 = round(100 * ecdf(scores_pca[, "C2"])(scores_pca[fila_caso, "C2"])),
+                        zona = sub(" ·.*", "", prioridad[fila_caso]), mora = tw$mora[fila_caso], row.names = NULL)
+casos_pca
+```
+
+**Lectura:**
+
+- **Caso 1.** En la C2 está en el percentil `r casos_pca$percentil_C2[1]`:
+  el mapa lo ve como de bajo riesgo, y queda en la zona
+  `r casos_pca$zona[1]`. **Cayó en mora.** Ningún resumen de estos datos
+  lo habría puesto en la lista. Es el costo que la Gerencia tiene que
+  aceptar: el atraso encuentra a la mitad de los morosos, no a todos.
+- **Caso 2.** Percentil `r casos_pca$percentil_C2[2]` en la C2, zona
+  `r casos_pca$zona[2]`. Mahalanobis sí lo marcó como raro; el mapa no lo
+  ve. **Lo que decide:** los casos raros fuera de la lista van a
+  revisión de la cuenta.
+- **Caso 3.** Percentil `r casos_pca$percentil_C2[3]` en la C2, zona
+  `r casos_pca$zona[3]`. Su atraso de septiembre lo mete en la lista.
+  Lo que lo distingue aparece en el factorial.
+
+------------------------------------------------------------------------
+
+# Módulo 18: Análisis Factorial — ¿Qué Comportamientos Hay Detrás? (PCFA y PF)
+
+El modelo es el mismo del sintético: cada variable estandarizada es una
+combinación de pocos factores comunes más una parte propia,
+$x_j = \lambda_{j1} f_1 + \dots + \lambda_{jm} f_m + \varepsilon_j$, y
+$\mathbf{R} = \boldsymbol\Lambda\boldsymbol\Lambda^\top + \boldsymbol\Psi$.
+La **comunalidad** $h_j^2$ es lo que la variable comparte con las demás, y
+la **unicidad** $\psi_j = 1 - h_j^2$ es lo que es solo suyo.
+
+## ¿Hay algo común que explicar?
+
+```{r, fa_adecuacion}
+R_fa <- cor(Z_tw)
+bartlett <- psych::cortest.bartlett(R_fa, n = nrow(Z_tw))
+kmo <- psych::KMO(R_fa)
+smc <- psych::smc(R_fa)
+c(chi2_Bartlett = round(bartlett$chisq), KMO_global = round(kmo$MSA, 3))
+round(data.frame(MSA = kmo$MSAi, R2_con_las_demas = smc), 2)
+```
+
+**Lectura:** Bartlett rechaza, pero con `r miles(nrow(Z_tw))` clientes
+eso no dice nada. El KMO global es `r coma(kmo$MSA, 2)`, bueno. La
+variable que no comparte nada es la **edad**: su $R^2$ con las otras 19
+es `r coma(smc["edad"], 3)`. **Es casi toda propia**, como en el
+sintético, y queda fuera del factorial. El cupo comparte poco
+($R^2$ = `r coma(smc["cupo"], 2)`), pero su MSA es aceptable
+(`r coma(kmo$MSAi["cupo"], 2)`) y se queda.
+
+```{r, fa_reducida}
+Z_fa <- Z_tw[, colnames(Z_tw) != "edad"]
+R_fa2 <- cor(Z_fa)
+c(variables = ncol(Z_fa), KMO = round(psych::KMO(R_fa2)$MSA, 3))
+```
+
+## ¿Cuántos factores?
+
+```{r, fa_numero}
+lambda_fa <- eigen(R_fa2)$values
+set.seed(18)
+paralelo <- psych::fa.parallel(Z_fa[sample(nrow(Z_fa), 5000), ], fa = "fa", plot = FALSE)
+ajuste <- t(sapply(1:5, function(k) {
+  f <- psych::fa(R_fa2, nfactors = k, n.obs = nrow(Z_fa), fm = "ml", rotate = "varimax")
+  c(factores = k, TLI = round(f$TLI, 3), RMSEA = round(unname(f$RMSEA[1]), 3), residuo_medio = round(f$rms, 3))
+}))
+c(kaiser = sum(lambda_fa > 1), analisis_paralelo = paralelo$nfact)
+ajuste
+f4 <- psych::fa(R_fa2, nfactors = 4, n.obs = nrow(Z_fa), fm = "ml", rotate = "varimax")
+carga4 <- unclass(f4$loadings)
+debil <- which.min(colSums(carga4^2))
+round(sort(carga4[, debil], decreasing = TRUE)[1:3], 2)
+table(factor_dominante = colnames(carga4)[apply(abs(carga4), 1, which.max)])
+```
+
+**Lectura:** los criterios no coinciden. Kaiser da
+`r sum(lambda_fa > 1)` y el análisis paralelo, `r paralelo$nfact`: con
+seis meses de cada variable, el paralelo detecta pequeñas diferencias
+entre meses como si fueran factores. El ajuste mejora con cada factor,
+pero ningún modelo pequeño pasa las pruebas formales con tantos clientes.
+El cuarto factor es débil: lo define casi solo
+`r names(sort(carga4[, debil], decreasing = TRUE))[1]`
+(`r coma(sort(carga4[, debil], decreasing = TRUE)[1], 2)`), con
+`r n4 <- sum(colnames(carga4)[apply(abs(carga4), 1, which.max)] == colnames(carga4)[debil]); paste(n4, ifelse(n4 == 1, "variable que tiene", "variables que tienen"))`
+en él su carga más alta, y la regla pide al menos
+tres. **Decisión:** tres factores, uno por cada bloque que mostró el
+Módulo 8.
+
+## Extracción con los dos métodos: PCFA y PF
+
+- **PCFA (componentes principales):** factoriza $\mathbf{R}$ con unos en la
+  diagonal, como si cada variable fuera toda común.
+- **PF (factor principal):** pone en la diagonal la comunalidad estimada e
+  itera; solo factoriza lo común.
+
+Los dos con tres factores y varimax. Para compararlos se ordenan igual: el
+factor donde más carga `BILL_AMT6` (saldo de abril), el de `PAY_3`
+(atraso) y el de `BILL_AMT2` (saldo de agosto).
+
+```{r, fa_metodos}
+pcfa <- psych::principal(Z_fa, nfactors = 3, rotate = "varimax", scores = TRUE)
+pf   <- psych::fa(Z_fa, nfactors = 3, fm = "pa", rotate = "varimax", scores = "regression")
+alinear <- function(L, S, W) {
+  L <- unclass(L)
+  o <- c(which.max(abs(L["BILL_AMT6", ])), which.max(abs(L["PAY_3", ])), which.max(abs(L["BILL_AMT2", ])))
+  stopifnot(length(unique(o)) == 3)
+  s <- sign(c(L["BILL_AMT6", o[1]], L["PAY_3", o[2]], L["BILL_AMT2", o[3]]))
+  nombres <- c("F1_sostenido", "F2_atraso", "F3_reciente")
+  L <- sweep(L[, o], 2, s, "*"); S <- sweep(S[, o], 2, s, "*"); W <- sweep(W[, o], 2, s, "*")
+  colnames(L) <- colnames(S) <- colnames(W) <- nombres
+  list(cargas = L, puntajes = S, pesos = W)
+}
+m_pcfa <- alinear(pcfa$loadings, pcfa$scores, pcfa$weights)
+m_pf   <- alinear(pf$loadings, pf$scores, pf$weights)
+round(cbind(m_pf$cargas, comunalidad_PF = pf$communality), 2)
+```
+
+```{r, fa_cargas_plot, fig.width=11, fig.height=6}
+par(mfrow = c(1, 3), mar = c(4, 7, 3, 1))
+for (k in 1:3) barplot(rev(m_pf$cargas[, k]), horiz = TRUE, las = 1, cex.names = 0.7, border = NA,
+                       col = rev(ifelse(m_pf$cargas[, k] > 0, "#2B6CB0", "#C05621")),
+                       main = colnames(m_pf$cargas)[k], xlim = c(-0.6, 1))
+```
+
+**Lectura: tres comportamientos, con nombre sacado de las cargas (PF).**
+
+- **F1 · uso sostenido de la tarjeta.** Los saldos y los pagos de los
+  meses más antiguos (`BILL_AMT6` `r coma(m_pf$cargas["BILL_AMT6", 1], 2)`,
+  `PAY_AMT5` `r coma(m_pf$cargas["PAY_AMT5", 1], 2)`). Es el cliente que
+  usa y paga la tarjeta mes tras mes.
+- **F2 · atraso.** Los seis estados de pago (entre
+  `r coma(min(m_pf$cargas[pay, 2]), 2)` y
+  `r coma(max(m_pf$cargas[pay, 2]), 2)`), con el **cupo en contra**
+  (`r coma(m_pf$cargas["cupo", 2], 2)`). Es el rasgo de riesgo, y en datos
+  reales **sí es un factor común**. En el sintético no lo era: allí el
+  puntaje dependía de un contraste entre pago y saldo.
+- **F3 · movimiento reciente.** Los saldos de agosto y septiembre
+  (`BILL_AMT2` `r coma(m_pf$cargas["BILL_AMT2", 3], 2)`) y el pago de
+  septiembre (`PAY_AMT1` `r coma(m_pf$cargas["PAY_AMT1", 3], 2)`). Es el
+  mismo comportamiento de F1 en los meses recientes: **es tiempo más que
+  conducta**, y se dice como límite del nombre.
+
+La variable casi toda propia dentro del modelo es el **cupo**: solo
+`r round(100 * pf$communality["cupo"])` de cada 100 partes de su varianza
+son comunes. Tiene sentido, porque el cupo lo pone el banco y no el
+cliente.
+
+## ¿Cuál infla lo común?
+
+```{r, fa_comunalidades}
+comun <- data.frame(PCFA = pcfa$communality, PF = pf$communality)
+comun$PCFA_menos_PF <- comun$PCFA - comun$PF
+round(comun[order(-comun$PCFA_menos_PF), ], 3)
+round(c(media_PCFA = mean(comun$PCFA), media_PF = mean(comun$PF),
+        variables_donde_PCFA_da_mas = sum(comun$PCFA_menos_PF > 0)), 3)
+```
+
+```{r, fa_comunalidades_plot, fig.width=9, fig.height=6.5}
+o_c <- order(comun$PF); y_c <- seq_len(nrow(comun))
+par(mar = c(4.5, 9, 3, 1))
+plot(NA, xlim = c(0, 1), ylim = range(y_c), yaxt = "n", ylab = "",
+     xlab = "comunalidad: parte común de la variable (el resto es propia)",
+     main = "Lo común de cada variable: PCFA frente a PF")
+axis(2, at = y_c, labels = rownames(comun)[o_c], las = 1, cex.axis = 0.75)
+abline(v = seq(0, 1, 0.2), col = "grey92")
+segments(comun$PF[o_c], y_c, comun$PCFA[o_c], y_c, col = "grey60", lwd = 3)
+points(comun$PF[o_c], y_c, pch = 19, col = "#2B6CB0", cex = 1.4)
+points(comun$PCFA[o_c], y_c, pch = 19, col = "#C05621", cex = 1.4)
+legend("bottomright", c("PF", "PCFA"), col = c("#2B6CB0", "#C05621"), pch = 19, bty = "n")
+```
+
+**Lectura:** **PCFA infla lo común.** En
+`r sum(comun$PCFA_menos_PF > 0)` de las `r nrow(comun)` variables le da
+más comunalidad que PF, y la media sube de `r coma(mean(comun$PF), 2)` a
+`r coma(mean(comun$PCFA), 2)`. La diferencia más grande está en
+`r rownames(comun)[which.max(comun$PCFA_menos_PF)]`
+(`r coma(comun$PF[which.max(comun$PCFA_menos_PF)], 2)` con PF y
+`r coma(comun$PCFA[which.max(comun$PCFA_menos_PF)], 2)` con PCFA). Es la
+misma conclusión que en el sintético, con otra base y otras variables.
+
+## ¿Cuál reproduce mejor los datos?
+
+```{r, fa_residuos}
+residuo_fuera <- function(L) { r <- R_fa2 - L %*% t(L); r[upper.tri(r)] }
+r_pcfa <- residuo_fuera(m_pcfa$cargas); r_pf <- residuo_fuera(m_pf$cargas)
+ajuste_metodos <- data.frame(metodo = c("PCFA", "PF"),
+  varianza_comun_de_cada_100 = round(100 * c(sum(m_pcfa$cargas^2), sum(m_pf$cargas^2)) / ncol(Z_fa), 1),
+  residuo_medio = round(c(sqrt(mean(r_pcfa^2)), sqrt(mean(r_pf^2))), 3),
+  residuo_maximo = round(c(max(abs(r_pcfa)), max(abs(r_pf))), 3),
+  pares_con_residuo_mayor_0.05 = c(sum(abs(r_pcfa) > 0.05), sum(abs(r_pf) > 0.05)))
+ajuste_metodos
+```
+
+```{r, fa_residuos_plot, fig.width=9, fig.height=4.2}
+par(mfrow = c(1, 2)); rango <- range(c(r_pcfa, r_pf))
+hist(r_pcfa, breaks = 30, xlim = rango, col = "#C05621", border = "white", main = "PCFA", xlab = "residuo")
+abline(v = c(-0.05, 0.05), lty = 2)
+hist(r_pf, breaks = 30, xlim = rango, col = "#2B6CB0", border = "white", main = "PF", xlab = "residuo")
+abline(v = c(-0.05, 0.05), lty = 2)
+```
+
+**Lectura:** **PF reproduce mejor la matriz:** su residuo medio es
+`r coma(ajuste_metodos$residuo_medio[2], 3)`, contra
+`r coma(ajuste_metodos$residuo_medio[1], 3)` de PCFA, y tiene
+`r ajuste_metodos$pares_con_residuo_mayor_0.05[2]` pares mal reproducidos
+contra `r ajuste_metodos$pares_con_residuo_mayor_0.05[1]`. PCFA declara
+más varianza común
+(`r coma(ajuste_metodos$varianza_comun_de_cada_100[1], 1)` contra
+`r coma(ajuste_metodos$varianza_comun_de_cada_100[2], 1)` de cada 100) y
+aun así reproduce peor.
+
+## ¿Cambian los nombres? ¿Cuántos clientes cambian?
+
+```{r, fa_cambios}
+c(cor_cargas = round(sapply(1:3, function(k) cor(m_pcfa$cargas[, k], m_pf$cargas[, k])), 3))
+alto20 <- function(v) v >= quantile(v, 0.8)
+cambio_metodo <- t(sapply(colnames(m_pf$puntajes), function(f) {
+  a <- alto20(m_pcfa$puntajes[, f]); b <- alto20(m_pf$puntajes[, f])
+  c(correlacion_de_puntajes = round(cor(m_pcfa$puntajes[, f], m_pf$puntajes[, f]), 3),
+    clientes_en_la_lista = sum(b), con_PF_y_no_con_PCFA = sum(b & !a),
+    morosos_en_la_lista_PF = sum(b & en_mora), morosos_en_la_lista_PCFA = sum(a & en_mora))
+}))
+cambio_metodo
+```
+
+**Lectura:** **los nombres no cambian.** Las cargas de los dos métodos se
+correlacionan por encima de
+`r coma(min(sapply(1:3, function(k) cor(m_pcfa$cargas[, k], m_pf$cargas[, k]))), 2)`
+en los tres factores. **La lista sí cambia, y no por igual en todos los
+factores:**
+
+- En el **atraso** cambian solo
+  `r miles(cambio_metodo["F2_atraso", "con_PF_y_no_con_PCFA"])` de los
+  `r miles(cambio_metodo["F2_atraso", "clientes_en_la_lista"])` clientes
+  del 20 % más alto. Los estados de pago son muy comunes entre sí, y ahí
+  los dos métodos casi coinciden.
+- En el **uso sostenido** cambian
+  `r miles(cambio_metodo["F1_sostenido", "con_PF_y_no_con_PCFA"])`, y en
+  el **movimiento reciente**,
+  `r miles(cambio_metodo["F3_reciente", "con_PF_y_no_con_PCFA"])`. Los
+  pagos tienen mucho de propio, y cada método los pesa distinto.
+
+**El caso 3 en el factorial.**
+
+```{r, fa_casos}
+casos_fa <- data.frame(caso = names(casos),
+  atraso_PCFA = round(m_pcfa$puntajes[fila_caso, "F2_atraso"], 2),
+  corte_PCFA = round(quantile(m_pcfa$puntajes[, "F2_atraso"], 0.8), 2),
+  atraso_PF = round(m_pf$puntajes[fila_caso, "F2_atraso"], 2),
+  corte_PF = round(quantile(m_pf$puntajes[, "F2_atraso"], 0.8), 2),
+  lista_atraso_PCFA = alto20(m_pcfa$puntajes[, "F2_atraso"])[fila_caso],
+  lista_atraso_PF = alto20(m_pf$puntajes[, "F2_atraso"])[fila_caso], row.names = NULL)
+casos_fa
+round(data.frame(peso_PCFA = m_pcfa$pesos[pay, "F2_atraso"], peso_PF = m_pf$pesos[pay, "F2_atraso"]), 3)
+```
+
+**Lectura:** el caso 3 se atrasó `r tw$PAY_1[fila_caso[3]]` meses en
+septiembre y estuvo al día los meses anteriores. Con PCFA su puntaje de
+atraso es `r coma(casos_fa$atraso_PCFA[3], 2)` y
+`r ifelse(casos_fa$lista_atraso_PCFA[3], "entra", "no entra")` al 20 %
+más alto. Con PF es `r coma(casos_fa$atraso_PF[3], 2)` y
+`r ifelse(casos_fa$lista_atraso_PF[3], "entra", "no entra")`. La razón
+está en los pesos: PCFA le da a `PAY_1` un peso de
+`r coma(m_pcfa$pesos["PAY_1", "F2_atraso"], 2)` y PF, de
+`r coma(m_pf$pesos["PAY_1", "F2_atraso"], 2)`. PF pesa más los meses que
+tienen más en común con los demás (los intermedios) y menos el último
+mes, que tiene más de propio. **El caso 3 cayó en mora**: para un atraso
+nuevo, el factor de PF llega tarde. El caso 1 no entra con ningún
+método. Nunca se atrasó.
+
+## Decisión: qué método usamos y por qué
+
+**Usamos PF para describir los comportamientos**, por las mismas razones
+del sintético: la pregunta es qué comparten los clientes, PCFA infla lo
+común (`r coma(mean(comun$PCFA), 2)` contra `r coma(mean(comun$PF), 2)`)
+y PF reproduce mejor la cartera
+(`r coma(ajuste_metodos$residuo_medio[2], 3)` contra
+`r coma(ajuste_metodos$residuo_medio[1], 3)`).
+
+**Pero para la lista de seguimiento no usamos ningún factor.** El caso 3
+muestra por qué: un factor promedia seis meses, y la Gerencia necesita
+ver el atraso **de este mes**. La lista usa `PAY_1` directamente (Módulo
+17), igual que en el sintético la lista usó el puntaje y no la C2.
+
+**Advertencia de nombres:** los tres nombres son los mismos con PCFA y
+con PF. Lo que cambia es quién queda en el 20 % más alto: hasta
+`r miles(max(cambio_metodo[, "con_PF_y_no_con_PCFA"]))` clientes en un
+factor.
+
+```{r, fa_vs_pca}
+round(cor(m_pf$puntajes, cbind(scores_pca, mora = tw$mora)), 2)
+```
+
+**Lectura:** la C1 del PCA es la suma del uso sostenido y del movimiento
+reciente (correlaciones
+`r coma(cor(m_pf$puntajes[, 1], scores_pca[, "C1"]), 2)` y
+`r coma(cor(m_pf$puntajes[, 3], scores_pca[, "C1"]), 2)`). La C2 es el
+atraso (`r coma(cor(m_pf$puntajes[, 2], scores_pca[, "C2"]), 2)`). De los
+tres factores, **solo el atraso va con la mora**
+(`r coma(cor(m_pf$puntajes[, 2], tw$mora), 2)`).
+
+------------------------------------------------------------------------
+
+# Módulo 18-B: ¿Los Grupos Son Distintos? MANOVA por Nivel de Educación
+
+**El grupo:** el nivel de educación (posgrado, universidad, secundaria). Le
+importa a la Gerencia porque es parte de la solicitud de crédito y
+porque la creencia «más rico, más seguro» suele venir con «más estudiado,
+más seguro». La base no tiene tipo de tarjeta, que fue el grupo del
+sintético. Los `r sum(tw$grupo_educacion == "otros-sin dato")` clientes
+con «otros» o sin dato quedan fuera: son muy pocos para formar un grupo.
+
+**Las variables:** los tres factores de PF, el cupo (log, estandarizado) y
+la proporción pagada (estandarizada). Hay dos del dinero, dos del riesgo
+y el uso reciente.
+
+```{r, manova_datos}
+k_ed <- tw$grupo_educacion != "otros-sin dato" & !is.na(tw$proporcion_pagada)
+grupo <- factor(tw$grupo_educacion[k_ed], levels = c("posgrado", "universidad", "secundaria"))
+Y_m <- cbind(uso_sostenido = m_pf$puntajes[k_ed, "F1_sostenido"], atraso = m_pf$puntajes[k_ed, "F2_atraso"],
+             uso_reciente = m_pf$puntajes[k_ed, "F3_reciente"],
+             cupo = as.numeric(scale(X_tw$cupo))[k_ed],
+             pago = as.numeric(scale(tw$proporcion_pagada[k_ed])))
+table(grupo)
+medias_m <- apply(Y_m, 2, function(v) tapply(v, grupo, mean))
+round(medias_m, 2)
+round(100 * tapply(tw$mora[k_ed], grupo, mean), 1)    # mora de cada grupo (no entra a la MANOVA)
+```
+
+```{r, manova_perfiles_plot, fig.width=9, fig.height=5}
+matplot(t(medias_m), type = "b", pch = 19, lty = 1, lwd = 2, col = c("#2B6CB0", "#718096", "#C05621"),
+        xaxt = "n", xlab = "", ylab = "promedio del grupo (desviaciones)", main = "Perfil promedio por educación")
+axis(1, 1:5, colnames(Y_m)); abline(h = 0, lty = 3)
+legend("topright", levels(grupo), col = c("#2B6CB0", "#718096", "#C05621"), pch = 19, lwd = 2, bty = "n")
+```
+
+## ¿Es real?
+
+```{r, manova_prueba}
+fit_m <- manova(Y_m ~ grupo)
+prueba_pillai <- summary(fit_m, test = "Pillai"); prueba_wilks <- summary(fit_m, test = "Wilks")
+prueba_pillai
+prueba_wilks
+```
+
+**Lectura:** Pillai = `r coma(prueba_pillai$stats[1, "Pillai"], 3)` y
+Wilks = `r coma(prueba_wilks$stats[1, "Wilks"], 3)`, con un valor $p$
+prácticamente cero. **La diferencia es real**, pero con
+`r miles(nrow(Y_m))` clientes cualquier diferencia lo es. El valor $p$ no
+dice cuánto difieren los grupos, así que no basta para decidir.
+
+## ¿Es grande?
+
+```{r, manova_tamano}
+eta2_multi <- 1 - prueba_wilks$stats[1, "Wilks"]
+eta2_var <- sapply(colnames(Y_m), function(v) { a <- anova(lm(Y_m[, v] ~ grupo)); a[1, 2] / sum(a[, 2]) })
+round(c(eta2_multivariado = eta2_multi), 3)
+round(eta2_var, 3)
+```
+
+```{r, manova_tamano_plot, fig.width=8, fig.height=4}
+par(mar = c(4.5, 8, 3, 1))
+barplot(rev(100 * eta2_var), horiz = TRUE, las = 1, border = NA, xlim = c(0, 100),
+        col = rev(c("#2B6CB0", "#C05621", "#2B6CB0", "#2B6CB0", "#C05621")),
+        xlab = "de cada 100 partes de la variación, cuántas explica la educación",
+        main = "¿Qué tanto explica la educación?")
+```
+
+**Lectura:** **el efecto es pequeño.** El $\eta^2$ multivariado es
+`r coma(eta2_multi, 3)`. La educación explica
+`r coma(100 * eta2_var["cupo"], 1)` de cada 100 partes de la variación
+del cupo, `r coma(100 * eta2_var["pago"], 1)` de la proporción pagada,
+`r coma(100 * eta2_var["atraso"], 1)` del atraso y casi nada del uso. Los
+de posgrado tienen más cupo, pagan una parte mayor y se atrasan menos
+(ver los perfiles). **Lo que significa:** la diferencia va en la
+dirección de la creencia, pero es chica. En el sintético, la tarjeta
+explicaba más de la mitad de la capacidad y nada del riesgo. Aquí la
+educación explica poco de todo.
+
+## ¿Separa?
+
+```{r, manova_separa}
+lda_todo   <- MASS::lda(Y_m, grupo, CV = TRUE)
+lda_riesgo <- MASS::lda(Y_m[, c("atraso", "pago")], grupo, CV = TRUE)
+acierto <- c(azar_informado = max(prop.table(table(grupo))), cinco_variables = mean(lda_todo$class == grupo),
+             solo_riesgo = mean(lda_riesgo$class == grupo))
+round(100 * acierto, 1)
+table(real = grupo, asignada = lda_todo$class)
+```
+
+```{r, manova_separa_plot, fig.width=10, fig.height=4.2}
+par(mfrow = c(1, 2), mar = c(4.5, 7, 3, 1))
+boxplot(Y_m[, "cupo"] ~ grupo, horizontal = TRUE, las = 1, outline = FALSE, col = c("#BEE3F8", "grey85", "#FBD38D"),
+        xlab = "cupo (desviaciones)", ylab = "", main = "Cupo")
+boxplot(Y_m[, "atraso"] ~ grupo, horizontal = TRUE, las = 1, outline = FALSE, col = c("#BEE3F8", "grey85", "#FBD38D"),
+        xlab = "atraso (factor PF)", ylab = "", main = "Atraso")
+```
+
+**Lectura:** **no separa.** Con las cinco variables, el discriminante
+acierta la educación de `r round(100 * acierto["cinco_variables"])` de
+cada 100 clientes; poniendo a todos en el grupo más común (universidad)
+se acierta `r round(100 * acierto["azar_informado"])`. Las cajas se
+montan casi por completo. Saber cómo paga un cliente no dice qué
+estudió, ni al revés.
+
+## ¿Qué viaja con el grupo?
+
+```{r, manova_viaja}
+eta2_edad <- { a <- anova(lm(tw$AGE[k_ed] ~ grupo)); a[1, 2] / sum(a[, 2]) }
+cupo_mediano <- tapply(tw$LIMIT_BAL[k_ed], grupo, median)
+round(c(eta2_edad = eta2_edad), 3)
+cupo_mediano
+round(tapply(tw$AGE[k_ed], grupo, median), 1)
+```
+
+**Lectura:** con la educación viaja el **cupo**: la mediana va de
+NT\$`r miles(cupo_mediano["posgrado"])` en posgrado a
+NT\$`r miles(cupo_mediano["secundaria"])` en secundaria. También viaja la
+**edad** ($\eta^2$ = `r coma(eta2_edad, 3)`): la mediana es de
+`r round(tapply(tw$AGE[k_ed], grupo, median)["posgrado"])` años en posgrado
+y de `r round(tapply(tw$AGE[k_ed], grupo, median)["secundaria"])` en
+secundaria. El banco da más cupo a quien estudió más. La diferencia de
+riesgo entre grupos va junto con esa diferencia de cupo, y con estos
+datos no se puede separar una de la otra.
+
+```{r, manova_casos}
+fila_m <- match(casos, tw$ID[k_ed])
+data.frame(caso = names(casos), educacion = as.character(grupo[fila_m]),
+           asignada_por_LDA = as.character(lda_todo$class[fila_m]), mora = tw$mora[fila_caso])
+```
+
+**Lectura (los casos):** el discriminante acierta el grupo del caso 1
+(`r as.character(lda_todo$class[fila_m[1]])`) y del caso 3
+(`r as.character(lda_todo$class[fila_m[3]])`), y pone al caso 2, que es de
+`r as.character(grupo[fila_m[2]])`, en
+`r as.character(lda_todo$class[fila_m[2]])`. En toda la cartera, a
+`r miles(sum(lda_todo$class == "secundaria"))` clientes los asigna a
+secundaria: el grupo existe, pero su perfil no se distingue. Acertar el
+grupo tampoco ayuda con el riesgo: el caso 1, de posgrado y cupo alto, es
+justo el perfil que la creencia daría por seguro, y cayó en mora.
+
+**Decisión para la Gerencia:** **qué veo:** la educación da diferencias
+reales pero chicas ($\eta^2$ de `r coma(eta2_multi, 2)`), y el
+discriminante casi no supera al azar. **Qué significa:** la educación no
+sirve para escoger a quién vigilar. Lo poco que dice del riesgo viaja
+con el cupo que el banco ya asignó. **Qué decide:** no usar la educación
+como filtro. Igual que la tarjeta en el sintético, sirve para describir
+la cartera, no para decidir el seguimiento.
+
+------------------------------------------------------------------------
+
+# Módulo 19: ¿Existe en Clientes Reales la Estructura «Capacidad y Frecuencia» del Sintético? (CC GENERAL)
+
+El factorial del sintético encontró dos rasgos detrás del gasto:
+**capacidad** (cuánto gasta el cliente por vez: ticket, cupo, ingreso) y
+**frecuencia** (cuántas veces usa la tarjeta). Y encontró que el riesgo
+no era un rasgo común. Taiwán no tiene número de transacciones ni
+ticket, así que no permite probarlo. CC GENERAL sí los tiene.
+
+```{r, cc_preparacion}
+cc_k <- cc[!is.na(cc$ticket), ]            # el ticket solo existe si hubo al menos una compra
+X_cc <- data.frame(cupo = log(cc_k$CREDIT_LIMIT), saldo = log1p(cc_k$BALANCE),
+                   ticket = log1p(cc_k$ticket), compras_al_mes = log1p(cc_k$tx_mes),
+                   frecuencia_de_compra = cc_k$PURCHASES_FREQUENCY,
+                   compras_a_cuotas = log1p(cc_k$INSTALLMENTS_PURCHASES / cc_k$TENURE),
+                   compras_de_una_vez = log1p(cc_k$ONEOFF_PURCHASES / cc_k$TENURE),
+                   pagos = log1p(cc_k$pagos_mes), avances = log1p(cc_k$avances_mes),
+                   avances_al_mes = log1p(cc_k$tx_avance_mes), pago_total = cc_k$pct_pago_total)
+c(clientes_con_compras = nrow(X_cc), sin_compras_fuera = nrow(cc) - nrow(X_cc),
+  KMO = round(psych::KMO(cor(X_cc))$MSA, 3))
+```
+
+**Lectura:** se usan los `r miles(nrow(X_cc))` clientes que hicieron al
+menos una compra (sin compras no hay ticket). El KMO es
+`r coma(psych::KMO(cor(X_cc))$MSA, 2)`, aceptable pero más bajo que en el
+sintético: las variables reales comparten menos entre sí.
+
+```{r, cc_factorial}
+Z_cc <- scale(X_cc)
+paralelo_cc <- psych::fa.parallel(Z_cc, fa = "fa", plot = FALSE)
+pf_cc   <- psych::fa(Z_cc, nfactors = 3, fm = "pa", rotate = "varimax")
+pcfa_cc <- psych::principal(Z_cc, nfactors = 3, rotate = "varimax")
+L_cc <- unclass(pf_cc$loadings)
+o_cc <- c(which.max(abs(L_cc["ticket", ])), which.max(abs(L_cc["compras_al_mes", ])), which.max(abs(L_cc["avances", ])))
+L_cc <- L_cc[, o_cc]; colnames(L_cc) <- c("capacidad", "frecuencia", "efectivo")
+L_cc <- sweep(L_cc, 2, sign(colSums(L_cc)), "*")
+round(cbind(L_cc, comunalidad_PF = pf_cc$communality, comunalidad_PCFA = pcfa_cc$communality), 2)
+c(factores_paralelo = paralelo_cc$nfact,
+  comunalidad_media_PF = round(mean(pf_cc$communality), 3), comunalidad_media_PCFA = round(mean(pcfa_cc$communality), 3))
+```
+
+```{r, cc_factorial_plot, fig.width=11, fig.height=5}
+par(mfrow = c(1, 3), mar = c(4, 10, 3, 1))
+for (k in 1:3) barplot(rev(L_cc[, k]), horiz = TRUE, las = 1, cex.names = 0.75, border = NA,
+                       col = rev(ifelse(L_cc[, k] > 0, "#2B6CB0", "#C05621")), main = colnames(L_cc)[k], xlim = c(-0.5, 1))
+```
+
+**Lectura: la estructura del sintético sí aparece en clientes reales.**
+
+- **Capacidad:** la definen las compras de una sola vez
+  (`r coma(L_cc["compras_de_una_vez", "capacidad"], 2)`), el ticket
+  (`r coma(L_cc["ticket", "capacidad"], 2)`), los pagos y el cupo
+  (`r coma(L_cc["cupo", "capacidad"], 2)`). Es «cuánto por vez», como F1
+  en el sintético.
+- **Frecuencia:** el número de compras al mes
+  (`r coma(L_cc["compras_al_mes", "frecuencia"], 2)`), la frecuencia de
+  compra (`r coma(L_cc["frecuencia_de_compra", "frecuencia"], 2)`) y las
+  compras a cuotas. Es «cuántas veces», como F2. El ticket carga
+  **en contra** (`r coma(L_cc["ticket", "frecuencia"], 2)`): quien compra
+  mucho compra barato.
+- **Efectivo:** los avances en efectivo forman **un rasgo propio**
+  (`r coma(L_cc["avances", "efectivo"], 2)`), junto con el saldo. En el
+  sintético, los avances no formaban un factor: iban en la C2 de riesgo.
+- **El pago total** (la señal de riesgo de esta base) tiene una
+  comunalidad de solo `r coma(pf_cc$communality["pago_total"], 2)`. Es
+  casi todo propio y no es un factor común, **igual que el puntaje en el
+  sintético**.
+
+**Con PCFA y PF:** PCFA vuelve a inflar lo común (comunalidad media
+`r coma(mean(pcfa_cc$communality), 2)` contra
+`r coma(mean(pf_cc$communality), 2)`). Ya son tres bases con el mismo
+resultado.
+
+**Lo que significa:** la parte del informe sintético que dice «detrás del
+gasto hay capacidad y frecuencia» **sobrevive** con datos reales. La parte
+que dice que los avances en efectivo van con el riesgo hay que
+revisarla: aquí son un comportamiento aparte.
+
+------------------------------------------------------------------------
+
+# Módulo 20: Niveles — el Sintético, las Bases de Clientes Reales e India
+
+Las monedas son distintas (rupias, dólares taiwaneses, dólares), así que
+solo se comparan **razones sin moneda**. Los datos de India vienen del
+análisis de agregados (`analisis_real_india_agregados.Rmd`).
+
+```{r, niveles}
+bsr  <- read.csv(file.path(dir_real, "gold/bsr_distrito_2023_gold.csv"))
+bench <- read.csv(file.path(dir_real, "silver/benchmarks_externos.csv"))
+b <- function(ind) bench$valor[bench$indicador == ind][1]
+niveles <- data.frame(
+  indicador = c("uso del cupo (saldo / cupo, total de la cartera)",
+                "pagan su saldo completo (de cada 100)",
+                "usan avances en efectivo (de cada 100)",
+                "mora (de cada 100)"),
+  sintetico = c(sum(sint$Outstanding_Balance) / sum(sint$Credit_Limit), 100 * mean(sint$Payment_Ratio >= 0.95),
+                100 * mean(sint$Cash_Advance_Amount > 0), NA),
+  taiwan = c(sum(pmax(tw$BILL_AMT1, 0)) / sum(tw$LIMIT_BAL), 100 * mean(tw$proporcion_pagada >= 0.95, na.rm = TRUE),
+             NA, 100 * mean(tw$mora)),
+  cc_general = c(sum(cc$BALANCE) / sum(cc$CREDIT_LIMIT), 100 * mean(cc$PRC_FULL_PAYMENT >= 0.95),
+                 100 * mean(cc$CASH_ADVANCE > 0), NA),
+  india = c(sum(bsr$cuentas * bsr$saldo_por_cuenta) / sum(bsr$cuentas * bsr$cupo_por_cuenta),
+            b("usuarios_que_pagan_saldo_completo"), NA, b("PAR_31_90_tarjetas")),
+  fuente_india = c("RBI BSR 2023", "Findex 2024", "—", "CRIF, % del saldo con 31–90 días de atraso"))
+niveles[2:5] <- lapply(niveles[2:5], round, 2)
+niveles
+```
+
+**Lectura:** el sintético usa
+`r coma(niveles$sintetico[1], 2)` de su cupo. Taiwán usa
+`r coma(niveles$taiwan[1], 2)`, CC GENERAL `r coma(niveles$cc_general[1], 2)`
+e India `r coma(niveles$india[1], 2)`. Los clientes reales están más cerca
+del sintético que India, que usa muy poco su cupo. En pagar el saldo
+completo, el sintético (`r coma(niveles$sintetico[2], 0)` de cada 100)
+queda entre Taiwán (`r coma(niveles$taiwan[2], 0)`) y CC GENERAL
+(`r coma(niveles$cc_general[2], 0)`). Los tres quedan muy por debajo del
+`r coma(niveles$india[2], 0)` de India según Findex, que es una encuesta
+y pregunta otra cosa. Los avances en efectivo del sintético
+(`r coma(niveles$sintetico[3], 0)` de cada 100 clientes) son menos que en
+CC GENERAL (`r coma(niveles$cc_general[3], 0)`), pero del mismo orden: una
+parte grande de los clientes usa la tarjeta para sacar efectivo. La mora de Taiwán
+(`r coma(niveles$taiwan[4], 0)` de cada 100 clientes en un mes) **no es
+comparable** con el `r coma(niveles$india[4], 1)` % del saldo de India:
+uno cuenta clientes que dejan de pagar un mes y el otro, saldo con atraso
+de 31 a 90 días. **Lo que significa:** las cifras del sintético no son
+las de ningún mercado real, pero tampoco están fuera de lo que se ve en
+clientes reales.
+
+------------------------------------------------------------------------
+
+# Módulo 21: Real frente a Sintético — Qué Conclusiones Sobreviven
+
+Se repiten, sobre el sintético, los cálculos clave de este informe, con
+la matriz del PCA que dejó el informe sintético (`data/gold`), y se ponen
+lado a lado.
+
+```{r, sintetico_clave}
+g_s <- read.csv("../data/gold/credit_card_gold_pca.csv", check.names = FALSE)
+Z_s <- as.matrix(g_s[, c("Age", "Annual_Income", "Credit_Limit", "Card_Age_Months", "Monthly_Transactions",
+                         "Avg_Transaction_Value", "Online_Shopping_Spending", "Grocery_Spending", "Fuel_Spending",
+                         "Dining_Spending", "Travel_Spending", "Entertainment_Spending", "Utility_Bill_Spending",
+                         "Statement_Balance", "Payment_Amount", "Cash_Advance_Amount", "EMI_Count",
+                         "International_Transactions", "Reward_Points_Redeemed", "Mobile_App_Login", "Credit_Score")])
+riesgo_s <- sint$Credit_Score <= quantile(sint$Credit_Score, 0.2)        # el 20 % de peor puntaje
+pca_s <- prcomp(Z_s); c1_s <- pca_s$x[, 1] * sign(cor(pca_s$x[, 1], Z_s[, "Credit_Limit"]))
+q_ing <- cut(sint$Annual_Income, quantile(sint$Annual_Income, 0:5 / 5), include.lowest = TRUE)
+riesgo_q_s <- 100 * tapply(riesgo_s, q_ing, mean)
+Z_s_fa <- Z_s[, setdiff(colnames(Z_s), c("Credit_Score", "Card_Age_Months", "Cash_Advance_Amount", "Age", "Reward_Points_Redeemed"))]
+pf_s <- psych::fa(Z_s_fa, 2, fm = "pa", rotate = "varimax"); pcfa_s <- psych::principal(Z_s_fa, 2, rotate = "varimax")
+rms_fa <- function(L, R) { r <- R - L %*% t(L); sqrt(mean(r[upper.tri(r)]^2)) }
+eta2 <- function(y, g) { a <- anova(lm(y ~ g)); a[1, 2] / sum(a[, 2]) }
+d2_s <- mahalanobis(Z_s, colMeans(Z_s), cov(Z_s)); raros_s <- d2_s > qchisq(0.99, ncol(Z_s))
+
+contraste <- data.frame(
+  pregunta = c("Riesgo en el quintil más bajo del tamaño (de cada 100)",
+               "Riesgo en el quintil más alto del tamaño (de cada 100)",
+               "La C1 guarda (de cada 100)",
+               "Del grupo de riesgo, cuántos encuentra la C1 (de cada 100)",
+               "Comunalidad media PCFA",
+               "Comunalidad media PF",
+               "Residuo medio PCFA",
+               "Residuo medio PF",
+               "El grupo explica del riesgo (eta2 x 100)",
+               "Riesgo de los casos raros (de cada 100)",
+               "Riesgo del resto (de cada 100)"),
+  sintetico = c(riesgo_q_s[1], riesgo_q_s[5], 100 * pca_s$sdev[1]^2 / sum(pca_s$sdev^2),
+                100 * sum(riesgo_s & seleccion(c1_s)) / sum(riesgo_s),
+                mean(pcfa_s$communality), mean(pf_s$communality),
+                rms_fa(unclass(pcfa_s$loadings), cor(Z_s_fa)), rms_fa(unclass(pf_s$loadings), cor(Z_s_fa)),
+                100 * eta2(sint$Credit_Score, sint$Card_Type),
+                100 * mean(riesgo_s[raros_s]), 100 * mean(riesgo_s[!raros_s])),
+  real_taiwan = c(mora_quintil[1], mora_quintil[5], pct_lam[1],
+                  100 * costo$los_encuentra[1] / sum(en_mora),
+                  mean(comun$PCFA), mean(comun$PF),
+                  ajuste_metodos$residuo_medio[1], ajuste_metodos$residuo_medio[2],
+                  100 * eta2_var["atraso"],
+                  100 * mean(tw$mora[raros]), 100 * mean(tw$mora[!raros])),
+  medida_del_riesgo = c("sintético: 20 % de peor puntaje; real: mora observada", "igual", "—", "igual que arriba",
+                        "—", "—", "—", "—", "sintético: puntaje por tarjeta; real: atraso por educación",
+                        "igual que la fila 1", "igual que la fila 1"))
+contraste[2:3] <- lapply(contraste[2:3], round, 3)
+contraste
+```
+
+**Lectura: qué sobrevive y qué no.**
+
+| Conclusión del informe sintético | ¿Sobrevive con datos reales? | La cifra |
+|----|----|----|
+| El tamaño del cliente no dice nada del riesgo | **No del todo.** En el sintético el riesgo es parejo entre quintiles; en Taiwán la mora baja con el cupo | Sintético `r coma(contraste$sintetico[1], 1)` → `r coma(contraste$sintetico[2], 1)`; real `r coma(contraste$real_taiwan[1], 1)` → `r coma(contraste$real_taiwan[2], 1)` |
+| Un solo número (la C1) no ve el riesgo | **En parte.** En el sintético la C1 no supera al azar; en Taiwán lo supera un poco, pero queda lejos de la C2 (`r coma(100 * costo$los_encuentra[2] / sum(en_mora), 0)`) | La C1 encuentra `r coma(contraste$sintetico[4], 0)` y `r coma(contraste$real_taiwan[4], 0)` de cada 100 (el azar, 20) |
+| Detrás del dinero hay capacidad y frecuencia | **Sí** (en CC GENERAL, Módulo 19) | Mismos dos factores, más un tercero de efectivo |
+| El riesgo no es un factor común | **No en Taiwán:** el atraso de seis meses sí es un factor. **Sí en CC GENERAL:** el pago total es casi todo propio | Módulos 18 y 19 |
+| PCFA infla lo común y PF reproduce mejor | **Sí**, en las tres bases | Comunalidad `r coma(contraste$sintetico[5], 2)` frente a `r coma(contraste$sintetico[6], 2)` (sintético) y `r coma(contraste$real_taiwan[5], 2)` frente a `r coma(contraste$real_taiwan[6], 2)` (real) |
+| El grupo (tarjeta / educación) no sirve para escoger a quién vigilar | **Sí** | Explica `r coma(contraste$sintetico[9], 1)` y `r coma(contraste$real_taiwan[9], 1)` de cada 100 partes del riesgo |
+| Los casos raros tienen más riesgo | **Sí** | Sintético `r coma(contraste$sintetico[10], 1)` frente a `r coma(contraste$sintetico[11], 1)`; real `r coma(contraste$real_taiwan[10], 1)` frente a `r coma(contraste$real_taiwan[11], 1)` |
+
+**Lo que significa para la Gerencia:** el método del informe sintético
+(dos números, una regla de riesgo para entrar a la lista y el tamaño
+para ordenarla, no usar los grupos como filtro, revisar los raros)
+**funciona con datos reales**, y con mora real se puede medir cuánto
+encuentra. Lo que **no** sobrevive es la afirmación fuerte de que el
+cupo o el ingreso no dicen nada del riesgo. En datos reales sí dicen
+algo. Una explicación probable es que el banco ya asigna el cupo mirando
+la historia del cliente (Módulo 12), y el sintético no simula esa
+decisión del banco.
+
+------------------------------------------------------------------------
+
+# Lo que no sabemos todavía
+
+1.  **No sabemos si el cupo protege o si el banco ya escogió.** La mora
+    baja con el cupo incluso entre clientes al día (Módulo 12), pero el
+    banco asignó el cupo mirando la historia del cliente. Para separar
+    las dos cosas haría falta saber cómo se asignó el cupo, o un cambio
+    de cupo que no dependiera del cliente. **No podemos decir que subir
+    el cupo baje la mora.**
+2.  **No sabemos si esto vale para India.** Los clientes reales son de
+    Taiwán en 2005, en plena crisis de tarjetas, con una mora de
+    `r pct(mean(en_mora))` en un solo mes. En India la morosidad de
+    tarjetas es de unos `r coma(b("PAR_31_90_tarjetas"), 1)` de cada 100
+    del saldo (CRIF). Lo que se lleva a otro mercado es la **estructura**,
+    no las cifras.
+3.  **No sabemos quiénes son los clientes de CC GENERAL.** El publicador
+    no identifica el banco ni el país, y la base no tiene mora. Sirve
+    para probar la estructura de gasto, no el riesgo.
+4.  **La lista no encuentra a todos.** La lista por atraso encuentra
+    `r pct(sum(en_mora & lista) / sum(en_mora))` de los morosos. El resto,
+    como el caso 1 (cupo alto, posgrado, nunca se atrasó), cae en mora
+    sin ninguna señal previa en estas 20 columnas. **Faltan variables:**
+    deuda con otros bancos (buró), ingreso, empleo y la historia de más
+    de seis meses.
+5.  **Hay clientes a los que el resumen no se les aplica.** Los
+    `r miles(sum(raros))` casos raros de Mahalanobis tienen más mora que
+    el resto y rompen la estructura común. El caso 2 es uno de ellos, y
+    el mapa no lo ve.
+6.  **Los códigos no documentados** (educación 0, 5 y 6; estado de pago −2
+    y 0) se interpretaron según la literatura, no según la ficha oficial.
+
+# Lo que le recomendamos
+
+```{r, recomendaciones_cifras}
+recomendacion <- data.frame(
+  decision = c("1 · Entra al seguimiento quien se atrasó este mes",
+               "2 · Se llama primero a los grandes (zona A)",
+               "3 · Ni la educación ni el cupo bajo sirven de filtro; los raros van a revisión"),
+  cifra = c(sprintf("%s clientes; mora de %s %% en la lista frente a %s %% fuera; encuentra %s %% de los morosos",
+                    miles(sum(lista)), coma(100 * mean(tw$mora[lista]), 1), coma(100 * mean(tw$mora[!lista]), 1),
+                    coma(100 * sum(en_mora & lista) / sum(en_mora), 1)),
+            sprintf("%s clientes con %s %% del saldo de la lista y mora de %s %%",
+                    miles(tabla_final$clientes[1]), coma(tabla_final$de_cada_100_del_saldo_de_la_lista[1], 1),
+                    coma(tabla_final$mora_de_cada_100[1], 1)),
+            sprintf("Educación: LDA acierta %s %% (azar %s %%); lista por cupo bajo encuentra %s %% de los morosos frente a %s %% del atraso; raros con mora de %s %%",
+                    round(100 * acierto["cinco_variables"]), round(100 * acierto["azar_informado"]),
+                    coma(tabla_listas[3, "de_cada_100_morosos"], 1), coma(tabla_listas[1, "de_cada_100_morosos"], 1),
+                    coma(100 * mean(tw$mora[raros]), 1))))
+recomendacion
+```
+
+## 1 · Que el atraso de este mes decida quién entra
+
+**Qué vemos:** los `r miles(sum(lista))` clientes que se atrasaron en
+septiembre tuvieron una mora de **`r pct(mean(tw$mora[lista]))`** en
+octubre, contra `r pct(mean(tw$mora[!lista]))` de los demás, y son
+`r pct(sum(en_mora & lista) / sum(en_mora))` de todos los morosos.
+**Qué significa:** la señal más fuerte de riesgo es la más simple y la
+Gerencia ya la tiene cada mes. No necesita un PCA ni un factor para
+verla. **Qué decidir:** entra al seguimiento todo cliente con atraso en
+el último mes, sin importar su cupo ni su educación.
+
+## 2 · Que el tamaño decida el orden
+
+**Qué vemos:** dentro de la lista, la zona A
+(`r miles(tabla_final$clientes[1])` clientes grandes) tiene
+**`r coma(tabla_final$de_cada_100_del_saldo_de_la_lista[1], 1)` de cada 100
+NT$** del saldo de la lista y una mora de
+`r pct(tabla_final$mora_de_cada_100[1] / 100)`. **Qué significa:** con
+los mismos gestores, empezar por la zona A cubre la mayor parte del
+dinero en riesgo. Es la misma regla del informe sintético, y aquí se
+comprueba con mora real. **Qué decidir:** llamada del gestor a la zona A
+y mensajes a la B (`r miles(tabla_final$clientes[2])` clientes).
+
+## 3 · Que ni la educación ni el cupo bajo sean filtros, y que los raros se revisen
+
+**Qué vemos:** con la educación, el discriminante acierta
+`r round(100 * acierto["cinco_variables"])` de cada 100 (el azar,
+`r round(100 * acierto["azar_informado"])`). Vigilar al quintil de menor
+cupo encuentra `r coma(tabla_listas[3, "de_cada_100_morosos"], 1)` de
+cada 100 morosos, contra
+`r coma(tabla_listas[1, "de_cada_100_morosos"], 1)` de la lista por
+atraso. Los casos raros tienen una mora de
+`r pct(mean(tw$mora[raros]))`. **Qué significa:** la creencia «más rico,
+más seguro» tiene algo de verdad en datos reales, pero como regla de
+seguimiento pierde contra el atraso. **Qué decidir:** no usar la educación
+ni el cupo para eximir o escoger clientes. Los casos raros que no están
+en la lista (como el caso 2) van a revisión de la cuenta.
+
+## Los tres casos, de principio a fin
+
+```{r, casos_resumen}
+data.frame(caso = names(casos), cliente = casos, cupo = tw$LIMIT_BAL[fila_caso],
+           educacion = tw$educacion[fila_caso], raro_Mahalanobis = casos_mahal$raro,
+           percentil_C2 = casos_pca$percentil_C2, zona = casos_pca$zona,
+           lista_atraso_PCFA = casos_fa$lista_atraso_PCFA, lista_atraso_PF = casos_fa$lista_atraso_PF,
+           mora = tw$mora[fila_caso], row.names = NULL)
+```
+
+- **Caso 1 · el que nadie ve venir:** cupo alto, posgrado, nunca se
+  atrasó, fuera de toda lista y cayó en mora. Es el límite de estos datos
+  (punto 4 de «Lo que no sabemos»).
+- **Caso 2 · el raro que se escapa:** Mahalanobis lo marcó y el mapa no.
+  **Decisión 3:** revisión de la cuenta.
+- **Caso 3 · el que cambia con el método:** su atraso reciente lo mete
+  en la lista por `PAY_1`. El factor de atraso lo incluye o no según el
+  método. **Decisión 1:** la lista usa el atraso del mes, no un factor.
+
+------------------------------------------------------------------------
+
+# Conclusiones Generales
+
+1.  **Los datos reales tienen problemas que el sintético no tenía:**
+    códigos sin documentar, saldos negativos y una distribución lejos de
+    la normal (Mahalanobis marca `r round(100 * mean(raros))` de cada 100
+    al 99 %). Ningún cliente se borró.
+2.  **«Más rico, más seguro» se cumple en parte:** la mora baja de
+    `r coma(mora_quintil[1], 1)` a `r coma(mora_quintil[5], 1)` de cada
+    100 del quintil de menor al de mayor cupo, también entre clientes al
+    día. Es asociación: el banco asigna el cupo.
+3.  **El PCA real tiene la misma forma que el sintético:** un eje de
+    tamaño (C1, `r coma(pct_lam[1], 1)` de cada 100) que ve poco del
+    riesgo (su 20 % más alto encuentra
+    `r coma(100 * costo$los_encuentra[1] / sum(en_mora), 0)` de cada 100
+    morosos, contra 20 del azar),
+    y un eje de riesgo (C2) que sí lo ve, aquí medido con mora real
+    (`r miles(costo$los_encuentra[2])` de `r miles(sum(en_mora))`
+    morosos en el 20 % más alto).
+4.  **El factorial real tiene tres comportamientos:** uso sostenido,
+    atraso y movimiento reciente. A diferencia del sintético, **el
+    atraso sí es un factor común**. PCFA infla lo común y PF reproduce
+    mejor, como en el sintético. El método cambia hasta
+    `r miles(max(cambio_metodo[, "con_PF_y_no_con_PCFA"]))` clientes de
+    lista.
+5.  **La educación no separa** (LDA `r round(100 * acierto["cinco_variables"])`
+    frente a `r round(100 * acierto["azar_informado"])` del azar); con
+    ella viajan el cupo y la edad.
+6.  **La estructura capacidad–frecuencia del sintético existe en
+    clientes reales** (CC GENERAL), y el pago total, como el puntaje, no
+    es un factor común.
+7.  **El método del informe sintético sobrevive; la cifra fuerte «el
+    tamaño no dice nada del riesgo» no.** Con mora real, la lista por
+    atraso encuentra `r pct(sum(en_mora & lista) / sum(en_mora))` de los
+    morosos.
+
+------------------------------------------------------------------------
+
+# Anexo: reproducibilidad {-}
+
+```{r, anexo}
+data.frame(archivo = c("gold/taiwan_gold.csv", "gold/ccgeneral_gold.csv", "silver/clientes_calidad.csv"),
+           filas = c(nrow(tw), nrow(cc), nrow(cal)))
+manifiesto <- read.csv(file.path(dir_real, "bronze/MANIFIESTO.csv"))
+manifiesto[manifiesto$fuente %in% c("uci_default_taiwan", "kaggle_cc_general"), c("archivo", "bytes", "sha256_16")]
+sessionInfo()$R.version$version.string
+```
+
+Para regenerar los datos: `.venv/bin/python -I dataReal/scripts/ejecutar_pipeline.py` desde la raíz del repositorio.

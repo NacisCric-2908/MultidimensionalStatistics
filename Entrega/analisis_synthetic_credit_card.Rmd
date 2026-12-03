@@ -57,6 +57,8 @@ knitr::opts_chunk$set(
 )
 # Formato español para las cifras dentro del texto (coma decimal, punto de miles)
 coma <- function(x, d = 1) formatC(x, format = "f", digits = d, decimal.mark = ",", big.mark = ".")
+# Números muy pequeños en el texto: "8,6 × 10^−30^" (el ^...^ es superíndice en el HTML)
+cient <- function(x, d = 1) { e <- floor(log10(abs(x))); paste0(coma(x / 10^e, d), " × 10^", ifelse(e < 0, "−", ""), abs(e), "^") }
 ```
 
 # Tabla de decisiones (sustentación del corte 2) {-}
@@ -4336,17 +4338,17 @@ max(abs(credit$Monthly_Spending - rowSums(credit[, cat_gasto])))
 las dos matrices (cada variable estandarizada aporta 1) y **no se entera
 de nada**: ignora las covarianzas. El **determinante** —la varianza
 generalizada— sí las tiene en cuenta: con las 26 variables es
-`r signif(det(R_26), 2)`, prácticamente cero, y su menor valor propio
+`r cient(det(R_26))`, prácticamente cero, y su menor valor propio
 también lo es. La razón es literal: `Monthly_Spending` es la suma de las
 siete categorías de gasto (la diferencia máxima entre las dos es de
 `r round(max(abs(credit$Monthly_Spending - rowSums(credit[, cat_gasto]))), 2)`
 rupias, redondeo), así que la nube de 26 dimensiones es **plana** en al
 menos una dirección: vive en menos dimensiones de las que dice tener.
 Quitando las cinco derivadas el determinante sube a
-`r signif(det(R_21), 2)`. Sigue siendo pequeño, porque es el producto de
+`r cient(det(R_21))`. Sigue siendo pequeño, porque es el producto de
 21 valores propios y varios son menores que 1 (las variables de dinero
 siguen muy correlacionadas); el indicador que importa es el menor valor
-propio, que pasa de `r signif(min(eigen(R_26)$values), 2)` —un cero
+propio, que pasa de `r cient(min(eigen(R_26)$values))` —un cero
 numérico— a `r round(min(eigen(R_21)$values), 3)`: ya no queda ninguna
 dirección plana. Un determinante casi nulo es la señal de
 multicolinealidad, y es exactamente lo que hace que $\mathbf{S}^{-1}$ no
@@ -4783,7 +4785,7 @@ rbind(tarjeta_vs_riesgo    = v_cramer(tabla_tr),
 **Lectura:** las cinco filas de riesgo son casi iguales entre sí y casi
 iguales a la marginal: `Platinum` y `Signature` tienen un par de puntos
 más en las bandas de riesgo bajo, y nada más. La prueba $\chi^2$ rechaza
-la independencia ($p$ = `r signif(v_cramer(tabla_tr)["p_valor"], 2)`),
+la independencia ($p$ = `r cient(v_cramer(tabla_tr)["p_valor"])`),
 pero con $n = 50.000$ eso detecta hasta la diferencia más pequeña (la
 misma advertencia del Módulo 14 sobre las pruebas de normalidad): el
 tamaño de la dependencia,
@@ -8224,13 +8226,13 @@ round(sort(abs(ultima_crudo), decreasing = TRUE)[1:9], 3)
 ```
 
 **Qué veo.** Sin logaritmo, el menor valor propio es
-`r signif(min(ev_crudo), 2)`: un cero numérico. La última componente
+`r cient(min(ev_crudo))`: un cero numérico. La última componente
 está hecha, en `r coma(peso_en_gasto8, 1)` de cada 100 de su peso, por
 `Monthly_Spending` y las siete categorías de gasto: es la suma exacta
 que ya había encontrado el Módulo 10, y el PCA la encuentra solo. Con
 logaritmo, el logaritmo de una suma no es la suma de los logaritmos, así
 que la dependencia deja de ser exacta y el menor valor propio sube a
-`r signif(min(lambda_num), 2)`; aun así hay `r sum(lambda_num < 0.05)`
+`r cient(min(lambda_num))`; aun así hay `r sum(lambda_num < 0.05)`
 componentes con valor propio menor que 0,05: las variables siguen siendo
 casi redundantes entre sí. **El PCA tolera las 26 columnas sin problema;
 lo que no tolera es invertir** $\mathbf{S}$.
@@ -8926,7 +8928,7 @@ primeras suman `r coma(reparto_num$acumulado[2])` y
 falta `r k80_num` componentes sin las categóricas y `r k80_mix` con
 ellas, y tienen $\lambda > 1$ `r kaiser_num` y `r kaiser_mix`
 respectivamente. El último valor propio con las categóricas es
-`r signif(min(lambda_mix), 2)`: es la componente de varianza cero que
+`r cient(min(lambda_mix))`: es la componente de varianza cero que
 deja el *one-hot* de `Occupation`, como se advirtió arriba, y no un
 error. Las cifras no se comparan una a una porque la ficha tiene otra
 composición: son tres variables más.
@@ -9211,7 +9213,7 @@ hecho al codificarla de 1 a 5,
     `r kaiser_num` tienen $\lambda > 1$. El PCA tolera las columnas
     redundantes que el Módulo 10 tuvo que sacar: la dependencia exacta
     del gasto aparece como una componente de varianza casi cero
-    (`r signif(min(ev_crudo), 2)` sin logaritmo).
+    (`r cient(min(ev_crudo))` sin logaritmo).
 2.  **Estandarizar y transformar importa:** sin estandarizar, la primera
     componente es `r var_c1(pca_sin_escala)` con otro nombre (peso
     `r coma(peso_c1(pca_sin_escala), 2)`); con el logaritmo la asimetría

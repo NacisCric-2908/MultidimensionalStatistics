@@ -1,14 +1,22 @@
 # dataReal — datos reales para contrastar el dataset sintético
 
 Fuentes reales y verificables para comparar contra `data/bronze/synthetic_credit_card_customer_behavior_dataset.csv`.
-No existe una base pública real de India **a nivel de cliente** con estas variables. Por eso hay dos tipos de fuente:
+Hay dos tipos de fuente, **todas de India**:
 
-1. **Clientes reales de otros mercados** (una fila por cliente, se puede repetir todo el análisis del sintético):
-   - `bronze/uci_default_taiwan/` — *Default of Credit Card Clients*, UCI (Yeh & Lien, 2009). 30 000 clientes de
-     un banco de Taiwán, abr–sep 2005, en NT$, **con mora real** del mes siguiente. Licencia CC BY 4.0.
-   - `bronze/kaggle_cc_general/` — *CC GENERAL* (Kaggle). 8 950 tarjetahabientes de un banco no identificado,
-     6 meses, comportamiento de compra, avances y pagos. Sin mora.
-   **No son clientes de India**: se usan para probar la **estructura** (qué va con el riesgo), no las cifras.
+1. **Clientes reales de India** (una fila por cliente; con ellas se repite el análisis del sintético en
+   `Entrega/analisis_real_credit_card.Rmd`):
+   - `bronze/india_cibil_banco/` — *Leading Indian Bank & CIBIL Real-World Dataset* (Kaggle). 51 336 clientes de un
+     banco indio no identificado: tabla interna del banco + tabla del buró CIBIL (líneas, pagos, mora, consultas),
+     ingreso en ₹, educación y la **clase de riesgo P1–P4** que el banco asignó (no es mora observada).
+   - `bronze/india_ltfs_vehiculos/` — *L&T Vehicle Loan Default* (L&T Financial Services, hackathon 2019).
+     233 154 préstamos de vehículos de dos ruedas (ago–oct 2018), con puntaje del buró y **mora observada**
+     (no pagó la primera cuota). No es tarjeta: se usa para verificar con impago real.
+   - `bronze/india_amexpert_decipher/` — *AmExpert decipHER 2021* (American Express + Analytics Vidhya). 32 820
+     clientes de tarjeta de un banco indio: cupo, gasto y número de compras con tarjeta de crédito y débito
+     (abr–jun), abonos y cargos de la cuenta, préstamos, EMI. Sin mora: sirve para la estructura del gasto.
+   - `bronze/india_banco_transacciones/` — *Bank Customer Segmentation* (Kaggle). 1 048 567 transacciones de un
+     banco indio (ago–oct 2016): edad, sexo, ciudad, saldo y monto. El ID de cliente no identifica a una persona.
+   Cada `LEEME.md` explica el origen, por qué parece real y sus límites (banco y fecha no identificados en CIBIL).
 2. **Agregados de India** (banco × mes, distrito, encuestas): para comparar **niveles** sin unidades
    (uso del cupo, pago total, morosidad).
 
@@ -43,21 +51,21 @@ Todo se regenera con un solo comando (desde la raíz del repo):
 | `pipeline_00_bronze_manifiesto.py` | bronze | todo `bronze/` → `bronze/MANIFIESTO.csv` |
 | `pipeline_01_silver_rbi_tarjetas.py` | silver | RBI tarjetas 2022+ → `silver/rbi_tarjetas_banco_mes.csv` + `rbi_tarjetas_calidad.csv` (quita duplicados y fechas mal puestas, corrige columnas de ATM invertidas, miles → rupias) |
 | `pipeline_02_silver_rbi_bsr.py` | silver | RBI BSR → `silver/bsr_tarjetas_distrito_anio.csv` (distrito × año, rupias) |
-| `pipeline_03b_silver_clientes.py` | silver | UCI Taiwán (`.xls`, encabezado en la fila 2) y CC GENERAL → `silver/taiwan_clientes.csv` (PAY_0 → PAY_1, `default` → `mora`, códigos etiquetados), `silver/ccgeneral_clientes.csv` y la bitácora `silver/clientes_calidad.csv` (códigos sin documentar, saldos negativos, saldos sobre el cupo, faltantes…). No borra clientes |
+| `pipeline_03b_silver_clientes.py` | silver | AmExpert decipHER → `silver/india_amexpert_clientes.csv` (edades > 90 y cupos 0/₹1 a vacío); transacciones 2016 → `silver/india_transacciones.csv` (siglo del año de nacimiento, fecha de relleno 1800 a vacío). CIBIL (une las dos tablas por `PROSPECTID`, el centinela −99999 pasa a vacío, consultas vacías → 0) → `silver/india_cibil_clientes.csv`; L&T (fechas de nacimiento con año de 2 dígitos, edad al desembolso, antigüedades «Xyrs Ymon» a meses) → `silver/india_ltfs_prestamos.csv`; bitácora `silver/clientes_calidad.csv` (ingresos de ₹0 a ₹999, meses de empleo imposibles, saldos sobre lo sancionado, sin historia en el buró…). No borra clientes |
 | `pipeline_03_silver_findex.py` | silver | microdatos Findex → `silver/findex_individuos.csv` (decodificado según el codebook) |
 | `pipeline_04_silver_benchmarks.py` | silver | cifras de SBI Card, CIBIL, CRIF y Worldline (transcritas con su página) + Findex agregado → `silver/benchmarks_externos.csv` |
 | `pipeline_05_gold.py` | gold | silver → `gold/rbi_banco_mes_gold.csv` (1 340 banco-meses), `rbi_banco_gold.csv` (30 bancos), `bsr_distrito_2023_gold.csv` (669 distritos), `findex_gold.csv` (3 000 personas) |
-| `pipeline_05b_gold_clientes.py` | gold | silver → `gold/taiwan_gold.csv` (30 000 × 35: saldo y pago medios, uso del cupo, proporción pagada, meses de atraso, grupo de educación) y `gold/ccgeneral_gold.csv` (8 949: montos por mes de antigüedad, ticket, uso del cupo; se quita 1 cliente sin cupo) |
+| `pipeline_05b_gold_clientes.py` | gold | silver → `gold/india_amexpert_gold.csv` (32 820 × 24: cupo, gasto, compras y valor por compra promedio de abr–jun, movimientos de la cuenta), `gold/india_transacciones_gold.csv` (1 048 567 × 6), `gold/india_cibil_gold.csv` (51 336 × 37: edad, ingreso, líneas, pagos, mora, consultas, uso de la tarjeta, grupo de educación, `clase_riesgo` = P3–P4) y `gold/india_ltfs_gold.csv` (233 154 × 27: mora, monto, costo del vehículo, LTV, banda del buró, cuentas, consultas, documentos) |
 | `pipeline_06_perfil.py` | gold | gold → `gold/perfil_variables.csv` (n, faltantes, media, asimetría… por variable) |
 
-**Unidad de observación.** No existe una base pública real de India por cliente, así que la unidad cambia según la fuente:
-cliente (Taiwán, CC GENERAL; no India), banco × mes (RBI), distrito (BSR) o persona (Findex, solo 177 tarjetahabientes). Las reglas de inclusión del gold
+**Unidad de observación.** Cambia según la fuente:
+cliente (banco indio con CIBIL, tarjetas AmExpert), préstamo (L&T), transacción (banco 2016), banco × mes (RBI), distrito (BSR) o persona (Findex, solo 177 tarjetahabientes). Las reglas de inclusión del gold
 (≥ 50 000 tarjetas por banco-mes, ≥ 500 cuentas por distrito) están documentadas en `pipeline_05_gold.py`.
 Las razones por tarjeta son siempre **cociente de totales**, nunca promedio de razones.
 
-El análisis en R está en `../Entrega/analisis_real_credit_card.Rmd`: repite sobre los 30 000 clientes de Taiwán
-todo lo del informe sintético (Mahalanobis, PCA, factorial PCFA vs PF, MANOVA, tres casos), prueba la estructura de
-gasto con CC GENERAL y compara niveles con India y con el sintético. Lee solo `silver/` y `gold/`.
+El análisis en R está en `../Entrega/analisis_real_credit_card.Rmd`: repite sobre los 51 336 clientes del banco indio
+todo lo del informe sintético (Mahalanobis, PCA, factorial PCFA vs PF, MANOVA, tres casos), lo verifica con la mora
+observada de L&T, prueba la estructura del gasto con AmExpert decipHER y compara niveles en rupias con el sintético y con los agregados de India. Lee solo `silver/` y `gold/`.
 El informe anterior, hecho solo con agregados de India, quedó en `../Entrega/analisis_real_india_agregados.Rmd`.
 
 > Las rutas de las secciones siguientes (`rbi_card_stats/`, `rbi_credit_scb/`, etc.) son ahora subcarpetas de `bronze/`.
@@ -79,8 +87,15 @@ El informe anterior, hecho solo con agregados de India, quedó en `../Entrega/an
 | `rbi_mobile_banking/` | **RBI** — Mobile Banking Statistics (espejo IDP) | 2011 → 2025-12, mensual | Banco × mes | CSV | `inspeccionar_mobile_banking.py` | ⚠️ **Proxy débil** de `Mobile_App_Login` |
 | `mospi_plfs_2023_24/` | **MoSPI** — PLFS: nota de prensa del informe anual 2023-24 y boletín trimestral abr-jun 2024 (+ ficha DDI `PLFS_2023_24_metadata_DDI.json`) | 2023-24 | País | PDF (+ .txt) + JSON de metadata | `inspeccionar_pdfs.py` | ⚠️ **Contexto.** Microdatos **no obtenidos** (el portal exige registro y no se pudo completar). Distribución por tipo de empleo; los ingresos de la población general **no** son los de tarjetahabientes |
 | `worldbank_wdi_india/` | **Banco Mundial** — World Development Indicators | 2000 → 2025 | País | CSV | `descargar_wdi.py` | ⚠️ **Contexto.** Ingreso per cápita, quintiles, pirámide de edad, tasa de cambio e IPC (para deflactar) |
-| `uci_default_taiwan/` | **UCI Machine Learning Repository** — Default of Credit Card Clients (Yeh & Lien, 2009) | abr → sep 2005 | **Cliente** (30 000) | XLS (dentro de ZIP) | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Única base pública con clientes reales **y mora observada**. No es India (Taiwán, NT$) |
-| `kaggle_cc_general/` | **Kaggle** — Credit Card Dataset for Clustering (CC GENERAL) | 6 meses (sin fecha) | **Cliente** (8 950) | CSV | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Comportamiento de compra, avances y pagos por cliente. Banco y país no identificados; sin mora |
+| `india_cibil_banco/` | **Kaggle** (saurabhbadole) — Leading Indian Bank & CIBIL Real-World Dataset | sin fecha | **Cliente** (51 336) | 2 XLSX | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Clientes reales de India con buró CIBIL, ingreso y clase de riesgo del banco. Banco no identificado; sin mora observada |
+| `india_ltfs_vehiculos/` | **L&T Financial Services** — Vehicle Loan Default Prediction (Analytics Vidhya, 2019) | ago → oct 2018 | **Préstamo** (233 154) | CSV + diccionario XLSX | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** India, con **mora observada** en la 1.ª cuota. Préstamos de vehículo, no tarjeta |
+| `india_amexpert_decipher/` | **American Express + Analytics Vidhya** — AmExpert decipHER 2021 | abr → jun (año no dado) | **Cliente** (32 820) | CSV + diccionario XLSX | `pipeline_03b_silver_clientes.py` | ✅ **Se queda.** Única base real de India con gasto, compras y cupo de tarjeta de crédito. Real por Benford, cupos redondos, errores de captura. Sin mora |
+| `india_banco_transacciones/` | **Kaggle** (shivamb) — Bank Customer Segmentation | ago → oct 2016 | **Transacción** (1 048 567) | CSV | `pipeline_03b_silver_clientes.py` | ✅ **Se queda** (niveles): edad, sexo, saldo y monto. Real por fecha de relleno 1/1/1800, montos redondos y ritmo diario |
+| `_descartados/india_cc_lead_jobathon/` | Analytics Vidhya — Credit Card Lead Prediction (Job-a-thon 2021) | — | Cliente (245 725) | CSV | — | ❌ **Descartado:** saldos idénticos repetidos entre clientes sin relación y primer dígito imposible. Ver su `LEEME.md` |
+| `_descartados/india_loan_approval_cibil/` | Kaggle — Loan Approval Prediction (con CIBIL) | — | Solicitud (4 269) | CSV | — | ❌ **Descartado:** inventada (puntaje e ingreso uniformes, aprobación por umbral). Ver su `LEEME.md` |
+| `_descartados/uci_default_taiwan/` | UCI — Default of Credit Card Clients (Yeh & Lien, 2009) | 2005 | Cliente (30 000) | XLS | — | ❌ **Descartado:** no es India (Taiwán). Su informe quedó en `Entrega/_descartado_taiwan/` |
+| `_descartados/kaggle_cc_general/` | Kaggle — CC GENERAL | sin fecha | Cliente (8 950) | CSV | — | ❌ **Descartado:** país no identificado (no es India) |
+| `_descartados/india_amexpert_2021/` | AmExpert CodeLab 2021 (American Express) | — | Cliente (45 528) | CSV | — | ❌ **Descartado:** datos inventados para un concurso (apellidos de periodistas de Reuters como nombres, el código de relleno 365 243 días de empleo de la base Home Credit, uso del cupo casi uniforme, montos en USD). Ver su `LEEME.md` |
 | `_descartados/kaggle_credit_card_spending_india/` | Kaggle *Credit Card Spending Habits in India* | 2013-2015 | Transacción | CSV | `inspeccionar_kaggle_spending.py` | ❌ **Descartado.** Es casi con certeza simulado: montos uniformes, ~25 % por tipo de tarjeta, medianas idénticas |
 
 Scripts de descarga o filtrado: `descargar_worldbank.py` (Findex), `descargar_wdi.py` (WDI) y
@@ -141,8 +156,14 @@ La edad también está más cargada hacia menores de 30 que la cartera de SBI Ca
 ---
 
 ## 3. Qué no se consiguió
-- **Clientes reales de India**: no hay ninguna base pública por cliente (los bancos y burós no publican microdatos).
-  Se reemplazó con clientes reales de Taiwán y de CC GENERAL (sección 1) más los agregados de India.
+- **Clientes de tarjeta de crédito de India con mora observada**: no hay ninguna base pública. El riesgo sale del
+  banco con CIBIL (clase del banco) y de L&T (mora en préstamos de vehículo); el gasto, de AmExpert decipHER, que no
+  trae mora. Ninguna base une gasto y riesgo del mismo cliente.
+- Se consideraron y no se usaron: Home Credit Default Risk y AmEx Default Prediction 2022 (no dicen el país),
+  microdatos AIDIS del NSS (deuda de los hogares, sin tarjeta ni gasto), IHDS (exige registro en ICPSR) y
+  CMIE Consumer Pyramids (de pago), Dream Housing Finance (614 filas, origen desconocido).
+- **Microdatos de ingreso por persona (PLFS) e IHDS**: exigen cuenta propia en microdata.gov.in o ICPSR. Si el equipo
+  se registra, se pueden añadir para comparar el ingreso y la ocupación del sintético con la población india.
 - **Ingresos del PLFS (microdatos)**: https://microdata.gov.in/NADA/index.php/catalog/213 exige registro y no se pudo
   descargar; solo se guardó la ficha DDI. Es opcional: el ingreso de la población general no es el de los
   tarjetahabientes. Como contexto se usan WDI y la nota de prensa del PLFS.
@@ -152,8 +173,12 @@ La edad también está más cargada hacia menores de 30 que la cartera de SBI Ca
   (`worldbank_findex_india/microdatos/`).
 
 ## 4. URLs de origen
-- UCI Default of Credit Card Clients: https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients (cita en `bronze/uci_default_taiwan/LEEME.md`)
-- CC GENERAL: https://www.kaggle.com/datasets/arjunbhasin2013/ccdata (copia descargada y sha256 en `bronze/kaggle_cc_general/LEEME.md`)
+- Banco indio + CIBIL: https://www.kaggle.com/datasets/saurabhbadole/leading-indian-bank-and-cibil-real-world-dataset (copia del espejo https://github.com/msms-dev/Bank_CIBIL_Credit_Scores_Prediction; ver `bronze/india_cibil_banco/LEEME.md`)
+- L&T Vehicle Loan Default: https://www.kaggle.com/datasets/mamtadhaker/lt-vehicle-loan-default-prediction (copia del espejo https://github.com/NishantBhavsar/ltfs-vehicle-loan-default-prediction; ver `bronze/india_ltfs_vehiculos/LEEME.md`)
+- AmExpert decipHER: https://github.com/JayAnnKay/AmExpert-decipHer---Hackathon (ver `bronze/india_amexpert_decipher/LEEME.md`)
+- Transacciones de un banco indio: https://www.kaggle.com/datasets/shivamb/bank-customer-segmentation (copia de https://github.com/ashraf699/Bank_Customer_Segmentation_Analysis)
+- Descartada Credit Card Lead: https://github.com/Akhil-Krishnan/Analytics-Vidhya-Hackathon-Credit-Card-Lead-Prediction
+- Descartadas: UCI Taiwán https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients · CC GENERAL https://www.kaggle.com/datasets/arjunbhasin2013/ccdata · AmExpert https://github.com/kulkarni-vishwanath/AmExpertCodeLab-2021
 - RBI card stats 2022+: https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/1bb59cb1-6965-4c02-88ab-82333f101f5b/download/bankwise_atm_pos_card_statistics_2022_onwards.csv (origen: https://rbi.org.in/Scripts/ATMView.aspx)
 - RBI card stats 2011-2022: https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/7f303693-2dd0-42e7-9a70-d7a9cd917f66/download/bankwise-atm-pos-card-statistics-20112022.csv
 - RBI BSR (crédito SCB): https://ckandev.indiadataportal.com/dataset/eb565ca6-aa06-47fd-9c81-05c7ed6c538b/resource/733d27c5-e6a7-4cbf-a03e-b7cda032b608/download/credit-by-scheduled-commercial-banks.csv

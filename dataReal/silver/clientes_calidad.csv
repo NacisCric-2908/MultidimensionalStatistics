@@ -1,15 +1,31 @@
 base,regla,filas,accion
-taiwan,faltantes en cualquier columna,0,ninguno
-taiwan,ID duplicado,0,ninguno
-taiwan,"EDUCATION con código no documentado (0, 5, 6)",345,se agrupa como 'sin dato'; queda fuera solo de la MANOVA por educación
-taiwan,MARRIAGE con código no documentado (0),54,se etiqueta 'sin dato'
-taiwan,PAY_k con códigos −2 o 0 (no están en la ficha),25939,"se leen como 'sin atraso' (−2 = sin consumo, 0 = pago mínimo / crédito rotativo, según la literatura)"
-taiwan,algún saldo facturado negativo (saldo a favor del cliente),1930,real: el cliente pagó de más; para logaritmos el saldo se trunca en 0 (gold)
-taiwan,algún saldo facturado mayor que el cupo,3931,real (intereses y cargos pasan del cupo); se conserva
-taiwan,sin ningún saldo facturado en los 6 meses,866,tarjeta inactiva; la proporción pagada queda sin definir (NA)
-ccgeneral,CREDIT_LIMIT faltante,1,se excluye en gold (sin cupo no hay uso del cupo)
-ccgeneral,MINIMUM_PAYMENTS faltante,313,la variable no se usa en el análisis
-ccgeneral,CASH_ADVANCE_FREQUENCY > 1 (una frecuencia no puede pasar de 1),8,error de la fuente; la variable no se usa (se usa CASH_ADVANCE_TRX)
-ccgeneral,compras > 0 con 0 transacciones de compra,3,inconsistente; el ticket queda sin definir (NA)
-ccgeneral,ONEOFF + INSTALLMENTS distinto de PURCHASES (más de 1 dólar),19,se usa PURCHASES (total)
-ccgeneral,TENURE < 12 meses,1366,los montos se pasan a promedio mensual en gold
+cibil,celdas con el centinela -99999 (no aplica o sin dato),50751,se pasan a vacío (NA); casi todas son 'no aplica' (p. ej. uso de tarjeta de quien no tiene tarjeta)
+cibil,PROSPECTID duplicado,0,ninguno
+cibil,consultas de crédito vacías (nunca vale 0 en la fuente),6321,se leen como 0 consultas (tot_enq nunca es 0 y estas filas no tienen fecha de última consulta)
+cibil,ingreso neto mensual igual a 0,46,dato faltante disfrazado; en gold el ingreso queda NA para esos clientes
+cibil,ingreso neto mensual entre ₹1 y ₹999 (casi todos de 1 a 50: probablemente en miles),138,no se adivina la unidad; en gold el ingreso queda NA para esos clientes
+cibil,meses en el empleo actual mayores que (edad − 14) × 12,3148,imposible; en gold se trunca a (edad − 14) × 12
+cibil,línea de crédito más antigua mayor que (edad − 18) × 12 meses,597,dudoso (líneas de un co-deudor o error de fecha); se conserva
+cibil,saldo actual mayor que el monto sancionado (pct_currentBal_all_TL > 1),4341,real (intereses y cargos); la variable no entra a la ficha
+cibil,uso de la tarjeta mayor que 1 (sobre el cupo),54,se conserva
+cibil,tiene tarjeta (CC_Flag = 1) pero sin dato de uso,893,se deja NA; el uso de la tarjeta solo se analiza entre quienes lo tienen
+ltfs,UniqueID duplicado,0,ninguno
+ltfs,tipo de empleo vacío,7661,se etiqueta 'sin dato'
+ltfs,sin historia en el buró (puntaje 0),116950,puntaje NA en gold y marca 'sin_historia'; no es un puntaje bajo
+ltfs,edad al desembolso menor de 18 años,0,se conserva y se marca
+ltfs,saldo actual negativo en cuentas primarias,448,real (saldo a favor); se trunca en 0 para logaritmos
+ltfs,monto desembolsado mayor que el costo del vehículo,0,se conserva (incluye seguro y cargos)
+amexpert,edad mayor de 90 años (hasta 224),25,edad a vacío
+amexpert,"cupo vacío, 0 o ₹1 (marcador)",15,cupo a vacío
+amexpert,gasto con tarjeta de crédito en apr sin número de transacciones,2399,el número queda vacío (no se inventa)
+amexpert,gasto con tarjeta de crédito en may sin número de transacciones,1153,el número queda vacío (no se inventa)
+amexpert,gasto con tarjeta de crédito en jun sin número de transacciones,1590,el número queda vacío (no se inventa)
+amexpert,gasto de algún mes mayor que el cupo,612,se conserva (sobrecupo o varias tarjetas)
+amexpert,inversión en seguros generales negativa,42,se conserva (no se usa)
+transacciones,fecha de nacimiento de relleno 1/1/1800,57339,edad a vacío
+transacciones,año de nacimiento de 2 dígitos leído después de 2016,54427,se le restan 100 años
+transacciones,titular menor de 18 años,1926,se conserva (cuentas de menores); se marca
+transacciones,sexo vacío o no válido ('T'),1101,sexo a vacío
+transacciones,saldo vacío,2369,se conserva vacío
+transacciones,monto igual a 0,835,se conserva; fuera del ticket
+transacciones,mismo CustomerID con distinta fecha de nacimiento,141466,el ID no identifica a una persona: la unidad es la transacción
