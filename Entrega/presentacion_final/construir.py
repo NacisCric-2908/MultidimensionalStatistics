@@ -3,11 +3,14 @@
 Las seis láminas de la guía: 1 el problema · 2 el hallazgo con su cifra · 3 un número o varios ·
 4 qué hay detrás (PCFA y PF) · 5 la recomendación · 6 lo que no sabemos.
 
+Las gráficas (carpeta graficas/) las genera graficas.R con los mismos objetos del informe:
+  Rscript graficas.R   (antes de construir)
+
 Todas las cifras salen del informe ../analisis_synthetic_credit_card.html (Módulos 16, 17, 18,
 18-B, «Lo que no sabemos todavía» y «Lo que le recomendamos»). Si el informe cambia, se actualizan
 aquí.
 
-Para el PDF:
+Para el PDF (sirve igual brave-browser en lugar de google-chrome):
   google-chrome --headless --disable-gpu --no-pdf-header-footer \
       --print-to-pdf=presentacion_final.pdf presentacion_final.html
 """
@@ -76,9 +79,9 @@ s2 = lamina(2, "La tarjeta dice cuánto gasta el cliente, no cómo paga",
         <div class="dato"><b class="naranja">0,2</b><span>de cada 100 partes de las diferencias de puntaje se explican por la tarjeta.</span></div>
         <div class="dato"><b class="azul">{ETA_CAPACIDAD}</b><span>de cada 100 partes de las diferencias de capacidad, sí.</span></div>
       </div>
-      <div class="col ancha"><div class="ct">De cada 100 clientes de cada tarjeta, cuántos tienen el peor puntaje</div>
-        <div class="combo combo-bajo">{barras_tarjeta}</div>
-        <p class="pie">Entre Signature y Basic hay 9 puntos de diferencia en el puntaje promedio. Con la ficha de riesgo de un cliente, adivinar su tarjeta sale igual que al azar (34 de cada 100).</p></div>
+      <div class="col ancha"><div class="ct">Cada caja: la mitad central de los clientes de esa tarjeta</div>
+        <img class="graf" src="graficas/g_tarjeta.png" alt="Capacidad y puntaje por tipo de tarjeta">
+        <p class="pie">En cada tarjeta, entre 17 y 21 de cada 100 clientes tienen el peor puntaje. Con la ficha de riesgo, adivinar la tarjeta sale igual que al azar (34 de cada 100).</p></div>
     </div>""", oscura=True, antetitulo="Lo que muestran los datos")
 
 # ------------------------------------------------------------------ 3. Un número o varios
@@ -92,10 +95,10 @@ s3 = lamina(3, "Un número resume el tamaño del cliente, pero deja fuera a 8 de
         <div class="ct">Lo que gana con un solo número (el tamaño)</div>
         <div class="dato"><b class="azul">50</b><span>de cada 100 partes de la información de 21 columnas en un solo número: ingreso, cupo, gasto y uso de la tarjeta.</span></div>
       </div>
-      <div class="col">
-        <div class="ct">Lo que pierde</div>
-        <div class="gente">{gente}</div>
-        <p class="texto-m"><b class="naranja">8.214</b> de los 10.046 clientes de peor puntaje no aparecen entre los más «grandes». El riesgo va por otro eje.</p>
+      <div class="col ancha">
+        <div class="ct">Lo que pierde: el riesgo va por otro eje</div>
+        <img class="graf" src="graficas/g_mapa.png" alt="Mapa de la cartera: tamaño frente a riesgo">
+        <p class="texto-m"><b class="naranja">8.214</b> de los 10.046 clientes de peor puntaje no están entre los más «grandes».</p>
       </div>
       <div class="col">
         <div class="ct">Un caso real: cliente CC141411</div>
@@ -111,15 +114,13 @@ s3 = lamina(3, "Un número resume el tamaño del cliente, pero deja fuera a 8 de
 
 # ------------------------------------------------------------------ 4. Qué hay detrás
 s4 = lamina(4, "Detrás del gasto hay dos conductas, y el método cambia la lista de cupos",
-            f"""<div class="dos-tarjetas tres">
-      <div class="tarjeta"><span class="tt azul">Capacidad</span><p class="tx">cuánto gasta el cliente <b>cada vez</b>: ticket, cupo, ingreso</p>
+            f"""<div class="dos-tarjetas tres con-graf">
+      <div class="tarjeta"><span class="tt azul">Capacidad de gasto</span><p class="tx">cuánto gasta el cliente <b>cada vez</b>: ticket, cupo, ingreso</p>
         <span class="tt azul t2">Frecuencia</span><p class="tx">cuántas <b>veces</b> usa la tarjeta</p>
         <p class="tx gris">El riesgo no es una conducta de este tipo: el puntaje no va con ninguna de las dos.</p></div>
-      <div class="tarjeta"><span class="tt">Dos métodos, los mismos nombres</span>
-        <div class="metodo"><span>Lo común que declara</span><b class="naranja">71</b><b class="azul">68</b></div>
-        <div class="metodo"><span>Error al reproducir la cartera</span><b class="naranja">0,035</b><b class="azul">0,019</b></div>
-        <div class="metodo cab"><span></span><em class="naranja">PCFA</em><em class="azul">PF</em></div>
-        <p class="tx gris">PCFA cuenta como común parte de lo que es solo de cada cliente.</p></div>
+      <div class="tarjeta ancha-t"><span class="tt">Dos métodos, los mismos nombres</span>
+        <img class="graf" src="graficas/g_metodos.png" alt="Comunalidad de cada variable con PCFA y con PF">
+        <p class="tx gris">PCFA infla lo común (71 frente a 68 de cada 100) y reproduce peor la cartera: error 0,035 frente a 0,019 de PF.</p></div>
       <div class="tarjeta"><b class="numero naranja">1.584</b><p class="tx">de los 10.000 clientes de mayor capacidad cambian si se usa PCFA en vez de PF.</p>
         <p class="tx gris">Cliente CC108559 (Gold): compra poco pero caro. Con PF entra a la lista; con PCFA, no.</p>
         <p class="tx"><b>Usamos PF.</b></p></div>
@@ -141,14 +142,18 @@ s5 = f"""
 
 # ------------------------------------------------------------------ 6. Lo que no sabemos
 limites = [
-    ("Quién cae en mora", "No hay datos de mora. Usamos el puntaje, que depende en un 95 % de dos columnas: cuánto paga y cuánto usa del cupo. Falta el historial de mora de 6 a 12 meses."),
-    ("Qué causa el riesgo", "Todo son asociaciones en una foto de un momento. Que los avances en efectivo vayan con el riesgo no dice que lo causen."),
-    ("Si las cifras valen en su banco", "La cartera es simulada: gasta unas 4 veces y debe unas 11 veces lo que una tarjeta real de India. Se lleva el método; los conteos se recalculan."),
-    ("A quién no se le aplica", "1.641 clientes de perfil raro no siguen la regla de la cartera. Para ellos, revisión a mano."),
-    ("Lo que falta en la ficha", "Deuda con otros bancos, ingreso verificado e historia de pagos mes a mes."),
+    ("Quién cae en mora", "No hay datos de mora: usamos el puntaje. Falta el historial de pagos de 6 a 12 meses."),
+    ("Qué causa el riesgo", "Son asociaciones en una foto de un momento, no causas."),
+    ("A quién no se le aplica", "1.641 clientes de perfil raro: revisión a mano."),
 ]
 filas_lim = "".join(f'<div class="lim"><b>{t}</b><span>{d}</span></div>' for t, d in limites)
-s6 = lamina(6, "Lo que no sabemos todavía", f'<div class="limites">{filas_lim}</div>', antetitulo="Los límites")
+s6 = lamina(6, "Lo que no sabemos todavía", f"""<div class="fila seis">
+      <div class="col"><div class="limites una">{filas_lim}</div></div>
+      <div class="col ancha"><div class="ct naranja">Si las cifras valen en su banco: frente a datos reales de India</div>
+        <div class="veces"><div><b>4×</b><span>gasta</span></div><div><b>11×</b><span>debe</span></div><div><b>2×</b><span>usa del cupo</span></div></div>
+        <img class="graf" src="graficas/g_real.png" alt="Cupo frente a uso del cupo, India real y cartera simulada">
+        <p class="pie">En India, donde el cupo es más alto se usa menos de él; en esta cartera no. Se lleva el método, y los conteos se recalculan con su cartera.</p></div>
+    </div>""", antetitulo="Los límites")
 
 extra = """
 .combo-bajo { height: 360px; }
@@ -176,6 +181,15 @@ extra = """
 .numero { display: block; font-size: 130px; font-weight: 800; line-height: 1; letter-spacing: -.03em; }
 .paso em { font-style: normal; font-weight: 700; color: #fff; display: block; margin-bottom: 6px; }
 .final .recom { margin-top: 60px; }
+.graf { display: block; width: 100%; height: auto; }
+.ancha-t .graf { margin-top: 10px; max-height: 450px; width: auto; max-width: 100%; }
+.con-graf .tarjeta { padding: 36px 40px; }
+.dos-tarjetas.tres.con-graf { grid-template-columns: 0.8fr 1.25fr 0.8fr; }
+.seis { gap: 90px; }
+.limites.una { grid-template-columns: 1fr; gap: 40px; }
+.veces { display: flex; gap: 56px; margin-bottom: 14px; }
+.veces b { font-size: 64px; font-weight: 800; color: var(--naranja); line-height: 1; }
+.veces span { display: block; font-size: 20px; color: var(--muted); margin-top: 4px; }
 .limites { display: grid; grid-template-columns: 1fr 1fr; gap: 34px 80px; }
 .lim { border-top: 4px solid var(--naranja); padding-top: 18px; }
 .lim b { display: block; font-size: 30px; margin-bottom: 10px; }

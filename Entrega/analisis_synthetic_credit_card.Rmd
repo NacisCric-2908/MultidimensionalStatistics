@@ -7590,6 +7590,12 @@ proporción pagada y el uso del cupo.
 - **No es una causa demostrada.** El modelo es *compatible* con un rasgo
   oculto de capacidad; no prueba que exista. El mismo $\mathbf{R}$
   podría salir de una regla del banco que asigna cupos según el ingreso.
+- **No demuestra capacidad de pago.** «Capacidad» es el nombre de un
+  patrón de gasto (cuánto compra el cliente cada vez, con qué cupo y
+  qué ingreso declarado). Un cliente alto en F1 no ha demostrado que
+  pueda pagar más: el factor no ve el puntaje (Módulo 18, «Los factores
+  frente a las componentes»). Por eso, en la recomendación, el factor
+  solo ordena el monto **después** del filtro del puntaje.
 - **No es único.** Cualquier rotación de $\boldsymbol\Lambda$ ajusta
   igual; los nombres "capacidad" y "frecuencia" dependen de haber
   escogido varimax, y se discuten con el cliente.
